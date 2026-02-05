@@ -1,0 +1,71 @@
+from datetime import datetime
+from uuid import UUID, uuid4
+from typing import Optional
+from sqlmodel import Field, SQLModel, Relationship, Column, DateTime
+
+
+class DeviceConfigBase(SQLModel):
+
+    # Datos del despliegue
+    start_time: datetime = Field(default_factory=datetime.utcnow)
+    end_time: Optional[datetime] = Field(
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+        default=None
+    )
+    device_source: str = Field(index=True)
+    api_tag: str
+    ip: str
+    status: str = Field(default="running")
+
+    # Configuración de Modbus (Campos que definimos en el argparse)
+    device_id: int = Field(default=1)
+    modbus_register: int = Field(alias="register", description="Dirección del registro Modbus")
+    count: int
+    type: int
+    scale: float = Field(default=1.0)
+    signed: bool = Field(default=False)
+    float_mode: bool = Field(default=False) # Evitamos usar 'float' como nombre de variable
+    bits: int = Field(default=16)
+    swap_words: bool = Field(default=False)
+    interval: float = Field(default=0.0)
+    
+    # Parámetros opcionales (admiten null en la DB)
+    formula: Optional[str] = None
+    min_val: Optional[float] = Field(default=None, alias="min")
+    max_val: Optional[float] = Field(default=None, alias="max")
+
+    class Config:
+        populate_by_name = True
+
+
+class DeviceConfig(DeviceConfigBase, SQLModel, table=True):
+    __tablename__ = "device_configs"
+
+    # Usamos default_factory para que cada registro genere un UUID nuevo
+    id: UUID = Field(
+        default_factory=uuid4, 
+        primary_key=True
+    )
+    
+    # Relación con las lecturas
+    readings: list["SensorReading"] = Relationship(back_populates="config")
+
+
+
+class SensorReadingBase(SQLModel):
+    id: Optional[int] = Field(default=None, primary_key=True)
+    timestamp: datetime = Field(default_factory=datetime.utcnow, index=True)
+    
+    # Relación con la configuración activa
+    config_id: UUID = Field(foreign_key="device_configs.id", index=True)
+    
+    # Datos de la red de sensores
+    register_address: int
+    label: Optional[str] = None
+    value: Optional[float] = None # Aquí guardaremos los floats decodificados o null
+    
+
+class SensorReading(SensorReadingBase, SQLModel, table=True):
+    __tablename__ = "sensor_readings"
+
+    config: DeviceConfig = Relationship(back_populates="readings")

@@ -1,0 +1,8 @@
+__pycache__/
+tmp/
+tests/
+*.pyc
+docker/
+.pytest_cache/
+.env
+poetry.lock

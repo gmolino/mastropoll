@@ -1,0 +1,246 @@
+from typing import Optional, List, Dict, Any, Union
+from datetime import datetime, timezone
+from uuid import UUID
+
+from fastapi import FastAPI
+from pydantic import BaseModel, Field
+from sqlmodel import Session, create_engine, SQLModel, select
+
+from src.core.database import DB_URL, engine
+from src.models.models import DeviceConfig, SensorReading
+
+SQLModel.metadata.create_all(engine) 
+
+app = FastAPI(title="MastroPoll API Gateway")
+
+# echo=True. Muestra el SQL real en la consola
+engine = create_engine(
+    DB_URL,
+    echo=True,
+    pool_size=5,    # Mantiene 5 conexiones abiertas para mayor velocidad
+    max_overflow=10 # Permite hasta 10 conexiones extra en picos de carga
+)
+
+def get_session():
+    """Generador para usar con Dependency Injection en FastAPI"""
+    with Session(engine) as session:
+        yield session
+
+
+class DeviceSessionManager(BaseModel):
+    device_source: str
+    api_tag: str
+    config_id: UUID
+
+class GlobalSessionState(BaseModel):
+    active_sessions: List[DeviceSessionManager] = []
+
+    def get_config_id(self, device_source: str, api_tag: str) -> Optional[UUID]:
+        """
+        Busca el config_id basándose en el dispositivo y el tag.
+        Retorna el UUID si existe coincidencia exacta, de lo contrario None.
+        """
+        # Buscamos el primer objeto que coincida con ambos criterios
+        session = next(
+            (s for s in self.active_sessions if s.device_source == device_source and s.api_tag == api_tag), 
+            None
+        )
+        
+        return session.config_id if session else None
+
+    def add_or_update_session(self, device_source: str, api_tag: str, config_id: UUID):
+        """
+        Busca si ya existe una sesión para ese source + tag.
+        Si existe, actualiza el UUID. Si no, añade una nueva.
+        """
+        # Intentamos encontrar una sesión existente
+        existing_session = next(
+            (s for s in self.active_sessions if s.device_source == device_source and s.api_tag == api_tag), 
+            None
+        )
+
+        if existing_session:
+            # Actualizamos la configuración activa (por si cambió el registro/intervalo)
+            existing_session.config_id = config_id
+        else:
+            # Creamos e insertamos un nuevo objeto de sesión
+            new_session = DeviceSessionManager(
+                device_source=device_source,
+                api_tag=api_tag,
+                config_id=config_id
+            )
+            self.active_sessions.append(new_session)
+
+    def remove_session(self, source: str, tag: str):
+        """Elimina la sesión de la lista de activos."""
+        self.active_sessions = [
+            s for s in self.active_sessions 
+            if not (s.device_source == source and s.api_tag == tag)
+        ]
+
+# Instancia global que vivirá en tu API
+session_state = GlobalSessionState()
+
+
+class DeviceConfigClass(BaseModel):
+    start_time: datetime= Field(..., description="Start timestamp")
+    end_time: Optional[datetime] = None
+    device_source: str = Field(..., description="Device Description")
+    status: str = Field(..., description="Status")
+
+    device_id: int = Field(default=1, description="ID de la unidad Modbus")
+    modbus_register: int = Field(alias="register", description="Dirección del registro Modbus")
+    count: int = Field(default=1, description="Número de registros a leer")
+    type: int = Field(default=4, ge=3, le=4, description="Código de función: 3 o 4")
+    scale: float = Field(default=1.0)
+    signed: bool = Field(default=False)
+    float_mode: bool = Field(default=False, alias="float") # 'float' es palabra reservada en Python
+    bits: int = Field(default=16)
+    swap_words: bool = Field(default=False)
+    interval: float = Field(default=0.0)
+
+    # Campos que pueden ser null
+    formula: Optional[str] = None
+    min: Optional[float] = None
+    max: Optional[float] = None
+    no_color: bool = Field(default=False)
+    output: Optional[str] = None
+
+    # Campos de red y etiquetado
+    api_tag: Optional[str] = Field(default="default_node")
+    ip: str = Field(..., description="Dirección IP del dispositivo")
+
+    class Config:
+        populate_by_name = True # Permite usar 'float' en el JSON aunque el atributo sea 'float_mode'
+
+
+class DataPayload(BaseModel):
+    timestamp: datetime
+    device_source: str
+    batch_data: List[List[Union[int, float, str, None]]]
+    status: str
+
+
+def get_or_create_config(payload: dict):
+    full_data = {**payload, **payload["modbus_config"]}
+    with Session(engine) as session:
+        # 2. BUSCAR si ya existe
+        statement = select(DeviceConfig).where(
+            DeviceConfig.device_source == full_data["device_source"],
+            DeviceConfig.api_tag == full_data["api_tag"]
+        )
+        existing_config = session.exec(statement).first()
+
+        if existing_config:
+            return existing_config
+
+        # 3. SI NO EXISTE, crear e insertar
+        db_config = DeviceConfig.model_validate(full_data)
+        session.add(db_config)
+        session.commit()
+        session.refresh(db_config)
+        return db_config
+
+
+def insert_batch_readings(payload: dict, config_id: UUID):
+    """
+    Inserta un lote de lecturas vinculadas a una configuración específica.
+    """
+    # 1. Extraemos el timestamp general del payload
+    # Si la Radxa lo envía, lo usamos; si no, datetime.utcnow()
+    read_time = datetime.fromisoformat(payload["timestamp"])
+    
+    # 2. Creamos la lista de objetos SensorReading
+    readings_to_insert = []
+
+    for address, label, val in payload["batch_data"]:
+        reading = SensorReading(
+            timestamp=read_time,
+            config_id=config_id,
+            register_address=address,
+            label=label,
+            value=val  # Aquí el 'null' del JSON entra como 'None'
+        )
+        readings_to_insert.append(reading)
+
+    # 3. Inserción masiva
+    with Session(engine) as session:
+        session.add_all(readings_to_insert)
+        session.commit()
+        return len(readings_to_insert)
+
+
+def finalize_device_config(device_source: str, api_tag: str):
+    """
+    Busca la configuración activa y le asigna el end_time actual.
+    """
+    with Session(engine) as session:
+        statement = select(DeviceConfig).where(
+            DeviceConfig.device_source == device_source,
+            DeviceConfig.api_tag == api_tag
+        )
+        db_config = session.exec(statement).first()
+
+        if db_config:
+            db_config.end_time = datetime.now(timezone.utc)
+            db_config.status = "stopped"  # Cambiamos el estado a detenido
+            session.add(db_config)
+            session.commit()
+            session.refresh(db_config)
+            return db_config
+        return None
+
+
+# --- Endpoints ---
+
+@app.post("/config")
+async def receive_config(payload: dict):
+    try:
+        new_config = get_or_create_config(payload)
+
+        # Crear sesión DeviceSessionManager
+        session_state.add_or_update_session(
+            device_source=new_config.device_source,
+            api_tag=new_config.api_tag,
+            config_id=new_config.id
+        )
+        return {"status": "success", "id": new_config.id}
+    except Exception as e:
+        print(f"Insert Device Error: {e}")
+        return {"status": "error", "detail": str(e)}
+
+
+@app.post("/data/{device_source}")
+async def receive_data(device_source: str, payload: dict):
+    # Verificamos cuántos registros se insertaron
+    config_id = session_state.get_config_id(
+        device_source=payload['device_source'],
+        api_tag=payload['api_tag']
+    )
+    count = insert_batch_readings(payload, config_id)
+
+    return {
+        "status": "success", 
+        "inserted": count,
+        "device": payload["device_source"]
+    }
+
+
+@app.post("/stop_reading/{device_source}")
+def stop_reading(device_source, payload: dict):
+    api_tag = payload["api_tag"]
+    # 1. Actualizar Base de Datos (Persistencia)
+    closed_config = finalize_device_config(device_source, api_tag)
+
+    if closed_config:
+        # 2. Limpiar Memoria (Caché en tiempo de ejecución)
+        # Suponiendo que añadimos un método 'remove' a tu clase GlobalSessionState
+        session_state.remove_session(device_source, api_tag)
+
+        return {"status": "success", "message": f"Config {closed_config.id} cerrada a las {closed_config.end_time}"}
+    return {"status": "error", "message": "No se encontró sesión activa para cerrar"}
+
+
+# if __name__ == "__main__":
+#     import uvicorn
+#     uvicorn.run(app, host="0.0.0.0", port=8000)
