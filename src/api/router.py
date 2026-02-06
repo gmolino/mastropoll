@@ -83,7 +83,7 @@ session_state = GlobalSessionState()
 
 
 class DeviceConfigClass(BaseModel):
-    start_time: datetime= Field(..., description="Start timestamp")
+    start_time: datetime= Field(..., description="Start time")
     end_time: Optional[datetime] = None
     device_source: str = Field(..., description="Device Description")
     status: str = Field(..., description="Status")
@@ -115,7 +115,7 @@ class DeviceConfigClass(BaseModel):
 
 
 class DataPayload(BaseModel):
-    timestamp: datetime
+    time: datetime
     device_source: str
     batch_data: List[List[Union[int, float, str, None]]]
     status: str
@@ -132,10 +132,20 @@ def get_or_create_config(payload: dict):
         existing_config = session.exec(statement).first()
 
         if existing_config:
+            # 3. ACTUALIZAR: Si existe, lo reactivamos
+            existing_config.end_time = None
+            existing_config.status = "running"
+
+            session.add(existing_config)
+            session.commit()
+            session.refresh(existing_config)
             return existing_config
 
         # 3. SI NO EXISTE, crear e insertar
         db_config = DeviceConfig.model_validate(full_data)
+        db_config.status = "running"
+        db_config.end_time = None 
+
         session.add(db_config)
         session.commit()
         session.refresh(db_config)
@@ -146,16 +156,16 @@ def insert_batch_readings(payload: dict, config_id: UUID):
     """
     Inserta un lote de lecturas vinculadas a una configuración específica.
     """
-    # 1. Extraemos el timestamp general del payload
+    # 1. Extraemos el time general del payload
     # Si la Radxa lo envía, lo usamos; si no, datetime.utcnow()
-    read_time = datetime.fromisoformat(payload["timestamp"])
+    read_time = datetime.fromisoformat(payload["time"])
     
     # 2. Creamos la lista de objetos SensorReading
     readings_to_insert = []
 
     for address, label, val in payload["batch_data"]:
         reading = SensorReading(
-            timestamp=read_time,
+            time=read_time,
             config_id=config_id,
             register_address=address,
             label=label,
@@ -243,4 +253,4 @@ def stop_reading(device_source, payload: dict):
 
 # if __name__ == "__main__":
 #     import uvicorn
-#     uvicorn.run(app, host="0.0.0.0", port=8000)
+#     uvicorn.run(app, host="0.0.0.0", port=5050)

@@ -1,6 +1,6 @@
 import json
 import math
-from datetime import datetime
+from datetime import datetime, timezone
 
 import requests
 
@@ -20,7 +20,7 @@ def post_args_to_api(args):
 
     # 2. Convertir a JSON (para ver el formato o enviar)
     payload = {
-        "start_time": datetime.now().isoformat(),
+        "start_time": datetime.now(timezone.utc).isoformat(),
         "end_time": None,
         "device_source": device_source,
         "modbus_config": vars(args),
@@ -38,7 +38,7 @@ def post_batch_data_to_api(api_tag, batch_data):
     batch_data_sanitized = [(addr, label, sanitize_value(val)) for addr, label, val in batch_data]
 
     payload = {
-        "timestamp": datetime.now().isoformat(),
+        "time": datetime.now(timezone.utc).isoformat(),
         "device_source": device_source,
         "batch_data": batch_data_sanitized,
         "api_tag": api_tag,

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from uuid import UUID, uuid4
 from typing import Optional
 from sqlmodel import Field, SQLModel, Relationship, Column, DateTime
@@ -6,11 +6,13 @@ from sqlmodel import Field, SQLModel, Relationship, Column, DateTime
 
 class DeviceConfigBase(SQLModel):
 
-    # Datos del despliegue
-    start_time: datetime = Field(default_factory=datetime.utcnow)
+    start_time: datetime = Field(
+        sa_column=Column(DateTime(timezone=True)),
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
     end_time: Optional[datetime] = Field(
         sa_column=Column(DateTime(timezone=True), nullable=True),
-        default=None
+        default_factory=lambda: datetime.now(timezone.utc)
     )
     device_source: str = Field(index=True)
     api_tag: str
@@ -51,18 +53,24 @@ class DeviceConfig(DeviceConfigBase, SQLModel, table=True):
     readings: list["SensorReading"] = Relationship(back_populates="config")
 
 
-
 class SensorReadingBase(SQLModel):
-    id: Optional[int] = Field(default=None, primary_key=True)
-    timestamp: datetime = Field(default_factory=datetime.utcnow, index=True)
-    
+
+    time: datetime = Field(
+        sa_column=Column(DateTime(timezone=True), primary_key=True),
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
+
     # Relación con la configuración activa
-    config_id: UUID = Field(foreign_key="device_configs.id", index=True)
-    
+    config_id: UUID = Field(
+            foreign_key="device_configs.id", 
+            primary_key=True,
+            index=True
+        )
+
     # Datos de la red de sensores
-    register_address: int
+    register_address: int = Field(primary_key=True)
     label: Optional[str] = None
-    value: Optional[float] = None # Aquí guardaremos los floats decodificados o null
+    value: Optional[float] = None
     
 
 class SensorReading(SensorReadingBase, SQLModel, table=True):

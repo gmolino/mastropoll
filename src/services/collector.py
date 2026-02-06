@@ -32,7 +32,7 @@ def write_to_csv(filename, data_row):
         writer = csv.writer(f)
         # Si el archivo es nuevo, escribimos una cabecera
         if not file_exists:
-            writer.writerow(['Timestamp', 'IP', 'Address_Range', 'Raw_Hex', 'Value'])
+            writer.writerow(['Time', 'IP', 'Address_Range', 'Raw_Hex', 'Value'])
         writer.writerow(data_row)
 
 
