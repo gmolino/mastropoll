@@ -6,7 +6,7 @@ authors = ["gmolino <agarcia33@acciona.com>"]
 readme = "README.md"
 
 [tool.poetry.dependencies]
-python = "^3.13"
+python = "^3.11"
 pymodbus = {extras = ["logging", "repl"], version = "^3.11.4"}
 pyserial = "^3.5"
 asyncio = "^4.0.0"

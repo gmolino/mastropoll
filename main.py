@@ -1,3 +1,4 @@
+import signal
 import argparse
 import sys
 import time
@@ -25,6 +26,20 @@ from src.services.collector import (
     RESET,
     BOLD
 )
+
+# 1. Definimos una excepción personalizada
+class GracefulExit(Exception):
+    pass
+
+# 2. Creamos una función que "lanza" la excepción cuando llega la señal
+def signal_handler(signum, frame):
+    print(f"Recibida señal de parada ({signum}). Cerrando ensayo...")
+    raise GracefulExit
+
+# 3. Registramos SIGTERM (la que envía pkill) y SIGINT (Ctrl+C)
+signal.signal(signal.SIGTERM, signal_handler)
+signal.signal(signal.SIGINT, signal_handler)
+
 
 def main():
     # 1. Argument Parser configuration
@@ -163,7 +178,7 @@ def main():
             # Opcional: limpiar la pantalla en cada iteración (estilo watch)
             print("\033[H\033[J", end="")
 
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, GracefuliExit):
         print("\n\nMonitoring stopped by user.")
     except Exception as e:
         print(f"Unexpected error: {e}")

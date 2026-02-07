@@ -1,0 +1,27 @@
+#!/bin/bash
+
+# --- CONFIGURACIÓN ---
+SCRIPT_MONITOR="mastropoll -a238 -r3000 -c16 192.168.1.139 -b32 --float --api-tag testing -i45"
+DURACION_HORAS=1
+
+NOMBRE_PROCESO="mastropoll" # Usaremos esto para el pkill
+INICIO="18:02 2026-02-07"
+
+# --- LÓGICA ---
+
+# 1. Programar el INICIO
+# Se elimina el '&' final porque 'at' ya ejecuta los procesos en background de forma nativa
+echo "nohup $SCRIPT_MONITOR > ensayo_$(date +%F_%H-%M).log 2>&1" | at $INICIO
+
+# 2. Programar la PARADA
+# 'at' acepta incrementos directamente sobre la hora de inicio si usamos 'now' o una hora específica
+echo "pkill -f $NOMBRE_PROCESO" | at $INICIO + $DURACION_HORAS hours
+
+echo "-------------------------------------------------------"
+echo "Ensayo programado correctamente."
+echo "Inicio: $INICIO"
+echo "Fin:    $INICIO + $DURACION_HORAS horas"
+echo "Comando: $SCRIPT_MONITOR"
+echo "-------------------------------------------------------"
+echo "Tareas en cola (atq):"
+atq

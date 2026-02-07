@@ -1,6 +1,12 @@
 REGISTER_MAP = {
-    2048: "temperatura_ext",
-    2050: "humedad_relativa",
-    2060: "battery_voltage",
-    2062: "signal_strength"
+    3000: "O2",
+    3002: "CO2",
+    3004: "CO",
+    3006: "NO",
+    3008: "NO2",
+    3010: "NOX",
+    3012: "SO2"
 }
+
+
+

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import requests
 
-api_url = "http://localhost:8000"
+api_url = "https://api.oven.reinvent.witmo.eu"
 device_source = "radxa_node_01"
 
 def sanitize_value(val):
