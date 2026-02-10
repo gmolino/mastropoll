@@ -1,6 +1,7 @@
 import signal
 import argparse
 import sys
+import asyncio
 import time
 from datetime import datetime
 
@@ -40,8 +41,7 @@ def signal_handler(signum, frame):
 signal.signal(signal.SIGTERM, signal_handler)
 signal.signal(signal.SIGINT, signal_handler)
 
-
-def main():
+def obtener_tus_args():
     # 1. Argument Parser configuration
     parser = argparse.ArgumentParser(
     description='MastroPoll - Custom Modbus TCP Tool'
@@ -69,10 +69,13 @@ def main():
     parser.add_argument('--api-tag', type=str, help='Collection Tag')
     parser.add_argument('ip', type=str, help='Target device IP address')
 
-    args = parser.parse_args()
+    return parser.parse_args()
+
+
+async def main(args):
 
     if args.api_tag:
-        post_args_to_api(args)
+        await post_args_to_api(args)
 
     # 2. Client configuration
     client = ModbusTcpClient(args.ip, port=502)
@@ -165,8 +168,9 @@ def main():
                 for addr, val in batch_data 
                 if addr in REGISTER_MAP
             ]
+            print(batch_labeled_data)
             if args.api_tag:
-                post_batch_data_to_api(args.api_tag, batch_labeled_data)
+                await post_batch_data_to_api(args.api_tag, batch_labeled_data)
 
             # Si el intervalo es 0, salimos tras la primera lectura
             if args.interval == 0:
@@ -178,15 +182,16 @@ def main():
             # Opcional: limpiar la pantalla en cada iteración (estilo watch)
             print("\033[H\033[J", end="")
 
-    except (KeyboardInterrupt, GracefuliExit):
+    except (KeyboardInterrupt, GracefulExit):
         print("\n\nMonitoring stopped by user.")
     except Exception as e:
         print(f"Unexpected error: {e}")
     finally:
         # Solicita a la API cerrar el registro config_id con end_date
         if args.api_tag:
-            post_stop_reading(args.api_tag)
+            await post_stop_reading(args.api_tag)
         client.close()
 
 if __name__ == "__main__":
-    main()
+    args = obtener_tus_args()
+    asyncio.run(main(args))

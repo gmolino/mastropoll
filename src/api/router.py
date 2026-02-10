@@ -1,17 +1,28 @@
-from typing import Optional, List, Dict, Any, Union
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from uuid import UUID
+from typing import Optional, List, Dict, Any, Union
+from jose import jwt, JWTError
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel, Field
 from sqlmodel import Session, create_engine, SQLModel, select
 
 from src.core.database import DB_URL, engine
 from src.models.models import DeviceConfig, SensorReading
+from src.core.config import settings
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 
 SQLModel.metadata.create_all(engine) 
 
 app = FastAPI(title="MastroPoll API Gateway")
+
+credentials_exception = HTTPException(
+    status_code=status.HTTP_401_UNAUTHORIZED,
+    detail="No se pudo validar el token",
+    headers={"WWW-Authenticate": "Bearer"},
+)
 
 # echo=True. Muestra el SQL real en la consola
 engine = create_engine(
@@ -20,6 +31,14 @@ engine = create_engine(
     pool_size=5,    # Mantiene 5 conexiones abiertas para mayor velocidad
     max_overflow=10 # Permite hasta 10 conexiones extra en picos de carga
 )
+
+
+def create_access_token(data: dict):
+    to_encode = data.copy()
+    expire = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_expire_minutes)
+    to_encode.update({"exp": expire})
+    return jwt.encode(to_encode, settings.secret_key, algorithm=settings.algorithm)
+
 
 def get_session():
     """Generador para usar con Dependency Injection en FastAPI"""
@@ -203,8 +222,22 @@ def finalize_device_config(device_source: str, api_tag: str):
 
 # --- Endpoints ---
 
+@app.post("/token")
+def login_for_access_token(device_source: str, secret: str):
+    if secret != settings.secret_key:
+        raise credentials_exception
+    access_token = create_access_token(data={"sub": device_source})
+    return {"access_token": access_token, "token_type": "bearer"}
+    
+
 @app.post("/config")
-async def receive_config(payload: dict):
+async def receive_config(payload: dict, token: str = Depends(oauth2_scheme)):
+    # try:
+    #     payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
+    #     print(payload)
+    # except JWTError:
+    #     raise credentials_exception
+
     try:
         new_config = get_or_create_config(payload)
 
@@ -221,14 +254,15 @@ async def receive_config(payload: dict):
 
 
 @app.post("/data/{device_source}")
-async def receive_data(device_source: str, payload: dict):
+async def receive_data(device_source: str, payload: dict, token: str = Depends(oauth2_scheme)):
     # Verificamos cuántos registros se insertaron
     config_id = session_state.get_config_id(
         device_source=payload['device_source'],
         api_tag=payload['api_tag']
     )
     count = insert_batch_readings(payload, config_id)
-
+    print(device_source)
+    print(payload)
     return {
         "status": "success", 
         "inserted": count,
@@ -237,7 +271,7 @@ async def receive_data(device_source: str, payload: dict):
 
 
 @app.post("/stop_reading/{device_source}")
-def stop_reading(device_source, payload: dict):
+def stop_reading(device_source, payload: dict, token: str = Depends(oauth2_scheme)):
     api_tag = payload["api_tag"]
     # 1. Actualizar Base de Datos (Persistencia)
     closed_config = finalize_device_config(device_source, api_tag)
@@ -249,6 +283,21 @@ def stop_reading(device_source, payload: dict):
 
         return {"status": "success", "message": f"Config {closed_config.id} cerrada a las {closed_config.end_time}"}
     return {"status": "error", "message": "No se encontró sesión activa para cerrar"}
+
+
+@app.get("/get/{device_source}")
+def get_trials(device_source, token: str = Depends(oauth2_scheme)):
+        
+    with Session(engine) as session:
+        # 1. Creamos la sentencia de selección
+        statement = select(DeviceConfig).where(DeviceConfig.device_source==device_source)
+        
+        # 2. Ejecutamos y obtenemos los resultados
+        results = session.exec(statement)
+        
+        # 3. Convertimos a una lista de objetos DeviceConfig
+        configs = results.all()
+        return configs
 
 
 # if __name__ == "__main__":
