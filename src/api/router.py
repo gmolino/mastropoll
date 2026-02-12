@@ -43,7 +43,7 @@ credentials_exception = HTTPException(
 # echo=True. Muestra el SQL real en la consola
 engine = create_engine(
     DB_URL,
-    echo=True,
+    echo=False,
     pool_size=5,    # Mantiene 5 conexiones abiertas para mayor velocidad
     max_overflow=10 # Permite hasta 10 conexiones extra en picos de carga
 )
@@ -156,6 +156,17 @@ class DataPayload(BaseModel):
     status: str
 
 
+def get_config(payload:dict):
+    with Session(engine) as session:
+        # 2. BUSCAR si ya existe
+        statement = select(DeviceConfig).where(
+            DeviceConfig.device_source == payload["device_source"],
+            DeviceConfig.api_tag == payload["api_tag"]
+        )
+        existing_config = session.exec(statement).first()
+    return existing_config
+
+
 def get_or_create_config(payload: dict):
     full_data = {**payload, **payload["modbus_config"]}
     with Session(engine) as session:
@@ -248,12 +259,6 @@ def login_for_access_token(device_source: str, secret: str):
 
 @app.post("/config")
 async def receive_config(payload: dict, token: str = Depends(oauth2_scheme)):
-    # try:
-    #     payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
-    #     print(payload)
-    # except JWTError:
-    #     raise credentials_exception
-
     try:
         new_config = get_or_create_config(payload)
 
@@ -276,11 +281,20 @@ async def receive_data(device_source: str, payload: dict, token: str = Depends(o
         device_source=payload['device_source'],
         api_tag=payload['api_tag']
     )
+    if config_id is None:
+        recovered_config = get_config(payload)
+
+        # Update sesión DeviceSessionManager, API restored...
+        session_state.add_or_update_session(
+            device_source=recovered_config.device_source,
+            api_tag=recovered_config.api_tag,
+            config_id=recovered_config.id
+        )
+        config_id = recovered_config.id
+
     count = insert_batch_readings(payload, config_id)
-    print(device_source)
-    print(payload)
     return {
-        "status": "success", 
+        "status": "success",
         "inserted": count,
         "device": payload["device_source"]
     }
@@ -307,10 +321,10 @@ def get_trials(device_source, token: str = Depends(oauth2_scheme)):
     with Session(engine) as session:
         # 1. Creamos la sentencia de selección
         statement = select(DeviceConfig).where(DeviceConfig.device_source==device_source)
-        
+
         # 2. Ejecutamos y obtenemos los resultados
         results = session.exec(statement)
-        
+
         # 3. Convertimos a una lista de objetos DeviceConfig
         configs = results.all()
         return configs

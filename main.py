@@ -168,7 +168,6 @@ async def main(args):
                 for addr, val in batch_data 
                 if addr in REGISTER_MAP
             ]
-            print(batch_labeled_data)
             if args.api_tag:
                 await post_batch_data_to_api(args.api_tag, batch_labeled_data)
 
