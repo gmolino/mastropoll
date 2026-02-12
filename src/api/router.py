@@ -2,7 +2,7 @@ from datetime import datetime, timezone, timedelta
 from uuid import UUID
 from typing import Optional, List, Dict, Any, Union
 from jose import jwt, JWTError
-
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel, Field
@@ -18,6 +18,22 @@ SQLModel.metadata.create_all(engine)
 
 app = FastAPI(title="MastroPoll API Gateway")
 
+origins = [
+    "http://localhost",
+    "http://localhost:3000",
+    "http://127.0.0.1:5050",
+    "http://127.0.0.1:3000",
+    "http://127.0.0.1:8000"
+]
+
+# 2. Añadir el middleware a la aplicación
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,           # Permite estos orígenes
+    allow_credentials=True,
+    allow_methods=["*"],             # Permite todos los métodos (GET, POST, etc.)
+    allow_headers=["*"],             # Permite todos los encabezados
+)
 credentials_exception = HTTPException(
     status_code=status.HTTP_401_UNAUTHORIZED,
     detail="No se pudo validar el token",
@@ -299,6 +315,11 @@ def get_trials(device_source, token: str = Depends(oauth2_scheme)):
         configs = results.all()
         return configs
 
+
+@app.post("/fromform/{source}")
+def get_fromform(source, payload: dict):
+        print(payload)
+        return {"status": "success", "message": source}
 
 # if __name__ == "__main__":
 #     import uvicorn
