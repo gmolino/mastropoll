@@ -1,7 +1,15 @@
 from datetime import datetime, timezone
+from enum import Enum
 from uuid import UUID, uuid4
 from typing import Optional
 from sqlmodel import Field, SQLModel, Relationship, Column, DateTime
+
+
+class TrialStatus(str, Enum):
+    PENDING = "pending"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
 
 
 class DeviceConfigBase(SQLModel):
@@ -77,3 +85,30 @@ class SensorReading(SensorReadingBase, SQLModel, table=True):
     __tablename__ = "sensor_readings"
 
     config: DeviceConfig = Relationship(back_populates="readings")
+
+
+class ScheduleTrialsBase(SQLModel):
+
+    start_time: datetime = Field(
+        sa_column=Column(DateTime(timezone=True)),
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
+    device_source: str = Field(nullable=False)
+    name_trial: str = Field(
+        unique=True,
+        nullable=False,
+        min_length=1,  # <--- Obliga a que tenga al menos 1 carácter
+        index=True
+    )
+    duration: int = 0
+    status: TrialStatus = Field(default=TrialStatus.PENDING)
+
+
+class ScheduleTrials(ScheduleTrialsBase, SQLModel, table=True):
+    __tablename__ = "schedule_trials"
+
+    # Usamos default_factory para que cada registro genere un UUID nuevo
+    id: UUID = Field(
+        default_factory=uuid4,
+        primary_key=True
+    )

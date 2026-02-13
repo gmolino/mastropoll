@@ -1,15 +1,19 @@
 from datetime import datetime, timezone, timedelta
 from uuid import UUID
-from typing import Optional, List, Dict, Any, Union
+from typing import Optional, List, Dict, Any, Union, Annotated
 from jose import jwt, JWTError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlmodel import Session, create_engine, SQLModel, select
-
 from src.core.database import DB_URL, engine
-from src.models.models import DeviceConfig, SensorReading
+from src.models.models import (
+    DeviceConfig,
+    SensorReading,
+    ScheduleTrials,
+    TrialStatus
+    )
 from src.core.config import settings
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
@@ -60,6 +64,13 @@ def get_session():
     """Generador para usar con Dependency Injection en FastAPI"""
     with Session(engine) as session:
         yield session
+
+
+class ScheduleTrialsForm(BaseModel):
+    name_trial: Annotated[str, StringConstraints(
+        strip_whitespace=True, min_length=1)]
+    start_time: datetime
+    duration: int
 
 
 class DeviceSessionManager(BaseModel):
@@ -330,11 +341,18 @@ def get_trials(device_source, token: str = Depends(oauth2_scheme)):
         return configs
 
 
-@app.post("/fromform/{source}")
-def get_fromform(source, payload: dict):
-        print(payload)
-        return {"status": "success", "message": source}
+@app.post("/schedule_trial/{device_source}")
+def schedule_trial(form_data: ScheduleTrialsForm, device_source):
+    with Session(engine) as session:
 
-# if __name__ == "__main__":
-#     import uvicorn
-#     uvicorn.run(app, host="0.0.0.0", port=5050)
+        db_trial = ScheduleTrials(
+            name_trial=form_data.name_trial,
+            start_time=form_data.start_time,
+            duration=form_data.duration,
+            status=TrialStatus.PENDING,
+            device_source=device_source
+        )
+        session.add(db_trial)
+        session.commit()
+        session.refresh(db_trial)
+        return db_trial
