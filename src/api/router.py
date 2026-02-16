@@ -2,9 +2,12 @@ from datetime import datetime, timezone, timedelta
 from uuid import UUID
 from typing import Optional, List, Dict, Any, Union, Annotated
 from jose import jwt, JWTError
+
+from fastapi import Body
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
+
 from pydantic import BaseModel, Field, StringConstraints
 from sqlmodel import Session, create_engine, SQLModel, select
 from src.core.database import DB_URL, engine
@@ -27,7 +30,8 @@ origins = [
     "http://localhost:3000",
     "http://127.0.0.1:5050",
     "http://127.0.0.1:3000",
-    "http://127.0.0.1:8000"
+    "http://127.0.0.1:8000",
+    "https://grafana.reinvent.witmo.eu"
 ]
 
 # 2. Añadir el middleware a la aplicación
@@ -341,6 +345,7 @@ def get_trials(device_source, token: str = Depends(oauth2_scheme)):
         return configs
 
 
+# NO esta scurizado porque viene de grafana
 @app.post("/schedule_trial/{device_source}")
 def schedule_trial(form_data: ScheduleTrialsForm, device_source):
     with Session(engine) as session:
@@ -355,4 +360,35 @@ def schedule_trial(form_data: ScheduleTrialsForm, device_source):
         session.add(db_trial)
         session.commit()
         session.refresh(db_trial)
+        return db_trial
+
+
+@app.get("/pending_trials/{device_source}")
+async def pending_trials(device_source, token: str = Depends(oauth2_scheme)):
+
+    with Session(engine) as session:
+        statement = select(ScheduleTrials).where(
+            ScheduleTrials.status==TrialStatus.PENDING)
+        results = session.exec(statement)
+        configs = results.all()
+        return configs
+
+
+@app.patch("/update_trial/{trial_id}")
+async def update_trial_status(trial_id:UUID, status: TrialStatus = Body(..., embed=True), token: str = Depends(oauth2_scheme)):
+
+    with Session(engine) as session:
+        # 1. Buscar el ensayo por ID
+        db_trial = session.get(ScheduleTrials, trial_id)
+        if not db_trial:
+            raise HTTPException(status_code=404, detail="Ensayo no encontrado")
+
+        db_trial.status = status
+
+        # 3. Guardar cambios
+        session.add(db_trial)
+        session.commit()
+        session.refresh(db_trial)
+
+        print(f"[*] Ensayo {trial_id} actualizado a {status}")
         return db_trial

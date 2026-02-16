@@ -7,6 +7,7 @@ from datetime import datetime
 
 from pymodbus.client import ModbusTcpClient
 
+from src.core.config import settings
 from src.core.register_map import REGISTER_MAP
 from src.services.api_requests import (
     post_args_to_api,
@@ -176,7 +177,7 @@ async def main(args):
                 break
 
             print(f"\nPress Ctrl+C to stop. Refreshing in {args.interval}s...", end="\r")
-            time.sleep(args.interval)
+            await asyncio.sleep(args.interval)
             
             # Opcional: limpiar la pantalla en cada iteración (estilo watch)
             print("\033[H\033[J", end="")
@@ -190,6 +191,7 @@ async def main(args):
         if args.api_tag:
             await post_stop_reading(args.api_tag)
         client.close()
+
 
 if __name__ == "__main__":
     args = obtener_tus_args()
