@@ -6,7 +6,7 @@ from jose import jwt, JWTError
 from fastapi import Body
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import HTTPBearer, OAuth2PasswordBearer
 
 from pydantic import BaseModel, Field, StringConstraints
 from sqlmodel import Session, create_engine, SQLModel, select
@@ -19,7 +19,8 @@ from src.models.models import (
     )
 from src.core.config import settings
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
+# oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
+auth_scheme = HTTPBearer()
 
 SQLModel.metadata.create_all(engine) 
 
@@ -273,7 +274,7 @@ def login_for_access_token(device_source: str, secret: str):
     
 
 @app.post("/config")
-async def receive_config(payload: dict, token: str = Depends(oauth2_scheme)):
+async def receive_config(payload: dict, token: str = Depends(auth_scheme)):
     try:
         new_config = get_or_create_config(payload)
 
@@ -290,7 +291,7 @@ async def receive_config(payload: dict, token: str = Depends(oauth2_scheme)):
 
 
 @app.post("/data/{device_source}")
-async def receive_data(device_source: str, payload: dict, token: str = Depends(oauth2_scheme)):
+async def receive_data(device_source: str, payload: dict, token: str = Depends(auth_scheme)):
     # Verificamos cuántos registros se insertaron
     config_id = session_state.get_config_id(
         device_source=payload['device_source'],
@@ -316,7 +317,7 @@ async def receive_data(device_source: str, payload: dict, token: str = Depends(o
 
 
 @app.post("/stop_reading/{device_source}")
-def stop_reading(device_source, payload: dict, token: str = Depends(oauth2_scheme)):
+def stop_reading(device_source, payload: dict, token: str = Depends(auth_scheme)):
     api_tag = payload["api_tag"]
     # 1. Actualizar Base de Datos (Persistencia)
     closed_config = finalize_device_config(device_source, api_tag)
@@ -331,7 +332,7 @@ def stop_reading(device_source, payload: dict, token: str = Depends(oauth2_schem
 
 
 @app.get("/get/{device_source}")
-def get_trials(device_source, token: str = Depends(oauth2_scheme)):
+def get_trials(device_source, token: str = Depends(auth_scheme)):
         
     with Session(engine) as session:
         # 1. Creamos la sentencia de selección
@@ -364,7 +365,7 @@ def schedule_trial(form_data: ScheduleTrialsForm, device_source):
 
 
 @app.get("/pending_trials/{device_source}")
-async def pending_trials(device_source, token: str = Depends(oauth2_scheme)):
+async def pending_trials(device_source, token: str = Depends(auth_scheme)):
 
     with Session(engine) as session:
         statement = select(ScheduleTrials).where(
@@ -375,7 +376,8 @@ async def pending_trials(device_source, token: str = Depends(oauth2_scheme)):
 
 
 @app.patch("/update_trial/{trial_id}")
-async def update_trial_status(trial_id:UUID, status: TrialStatus = Body(..., embed=True), token: str = Depends(oauth2_scheme)):
+async def update_trial_status(trial_id:UUID,
+    status: TrialStatus = Body(..., embed=True), token: str = Depends(auth_scheme)):
 
     with Session(engine) as session:
         # 1. Buscar el ensayo por ID
@@ -392,3 +394,35 @@ async def update_trial_status(trial_id:UUID, status: TrialStatus = Body(..., emb
 
         print(f"[*] Ensayo {trial_id} actualizado a {status}")
         return db_trial
+
+
+@app.delete("/delete_config/{config_id}")
+async def delete_config(
+    config_id: UUID,
+    token: str = Depends(auth_scheme)
+):
+    """
+    Elimina una configuración de dispositivo y sus lecturas asociadas.
+    """
+    with Session(engine) as session:
+        # 1. Buscar el recurso
+        device = session.get(DeviceConfig, config_id)
+
+        if not device:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Configuración con ID {config_id} no encontrada"
+            )
+
+        # 2. Eliminar (Si configuraste el cascade en el modelo, esto borra las lecturas)
+        try:
+            session.delete(device)
+            session.commit()
+        except Exception as e:
+            session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Error interno al intentar eliminar el registro"
+            )
+
+        return {"message": f"Dispositivo {config_id} y sus datos han sido eliminados."}

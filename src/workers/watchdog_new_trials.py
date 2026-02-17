@@ -40,7 +40,7 @@ async def execute_new_trial(trial):
     print(trial)
     trial_id = trial['id']
     name = trial['name_trial']
-    duration_sec = trial['duration'] #* 3600
+    duration_sec = trial['duration'] * 3600
     
     log_file = f"ensayo_{name}_{datetime.now().strftime('%Y%m%d_%H%M')}.log"
     

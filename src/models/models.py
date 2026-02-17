@@ -58,8 +58,10 @@ class DeviceConfig(DeviceConfigBase, SQLModel, table=True):
     )
     
     # Relación con las lecturas
-    readings: list["SensorReading"] = Relationship(back_populates="config")
-
+    readings: list["SensorReading"] = Relationship(
+        back_populates="config",
+        sa_relationship_kwargs={"cascade": "all, delete-orphan"}
+    )
 
 class SensorReadingBase(SQLModel):
 
@@ -71,6 +73,7 @@ class SensorReadingBase(SQLModel):
     # Relación con la configuración activa
     config_id: UUID = Field(
             foreign_key="device_configs.id", 
+            ondelete="CASCADE",  # <--- Esto le indica a la DB borrado en cascada
             primary_key=True,
             index=True
         )
