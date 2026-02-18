@@ -1,0 +1,23 @@
+[Unit]
+Description=Trial Schedulling Service. Mastropoll
+# Espera a que la red esté activa antes de arrancar
+After=network.target
+
+[Service]
+User=radxa
+WorkingDirectory=/home/radxa/mastropoll
+#cd /home/radxa/mastropoll && poetry run ./mastropoll "$@"
+ExecStart=/home/radxa/.local/bin/poetry run python /home/radxa/mastropoll/trials_watchdog.py
+
+# Reinicio automático si el proceso falla
+Restart=always
+RestartSec=5
+
+# Captura de logs (útil para ver los print() y errores)
+StandardOutput=inherit
+StandardError=inherit
+
+[Install]
+WantedBy=multi-user.target
+
+#sudo nano /etc/systemd/system/trial_schedule.service

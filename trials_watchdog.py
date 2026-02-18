@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 import asyncio
 from src.workers.watchdog_new_trials import launcher_loop
 

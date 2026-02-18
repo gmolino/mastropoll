@@ -4,8 +4,8 @@
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 
 # Cambiamos al directorio del proyecto para que Poetry encuentre el entorno
-cd "$DIR"
+cd /home/radxa/mastropoll && /home/radxa/.local/bin/poetry run python main.py "$@"
 
 # Ejecutamos el proceso dentro del entorno de Poetry
 # "$@" expande todos los argumentos pasados al script
-poetry run python main.py "$@"
+

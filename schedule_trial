@@ -2,8 +2,8 @@
 
 # --- CONFIGURACIÓN ---
 
-SCRIPT_MONITOR="mastropoll -a238 -r3000 -c16 192.168.1.139 -b32 --float --api-tag testing2 -i45"
-DURACION_HORAS=3
+SCRIPT_MONITOR="mastropoll -a238 -r3000 -c38 192.168.1.139 -b32 --float --api-tag ensayo4 -i45"
+DURACION_HORAS=1
 START_TIME=now #"18:02 2026-02-07"
 
 # --- LÓGICA ---

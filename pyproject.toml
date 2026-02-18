@@ -27,3 +27,8 @@ pyjwt = "^2.11.0"
 [build-system]
 requires = ["poetry-core"]
 build-backend = "poetry.core.masonry.api"
+
+
+#[tool.poetry.scripts]
+#watchdog = "mastropoll:main"
+# Formato: nombre_comando = "nombre_archivo_sin_py:funcion_a_ejecutar"
