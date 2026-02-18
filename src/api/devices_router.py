@@ -1,48 +1,34 @@
 from datetime import datetime, timezone, timedelta
 from uuid import UUID
-from typing import Optional, List, Dict, Any, Union, Annotated
-from jose import jwt, JWTError
+from jose import jwt
 
 from fastapi import Body
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi import FastAPI, Depends, HTTPException, status
-from fastapi.security import HTTPBearer, OAuth2PasswordBearer
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPBearer
 
-from pydantic import BaseModel, Field, StringConstraints
 from sqlmodel import Session, create_engine, SQLModel, select
 from src.core.database import DB_URL, engine
+from src.core.config import settings
+from src.api.schemas import (
+    GlobalSessionState
+)
 from src.models.models import (
     DeviceConfig,
-    SensorReading,
-    ScheduleTrials,
-    TrialStatus
+    SensorReading
     )
-from src.core.config import settings
 
-# oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
+from fastapi import APIRouter
+
+# Definimos el router. 'tags' ayuda a organizar la documentación interactiva (/docs)
+router = APIRouter(
+    prefix="",
+    tags=["Devices"]
+)
+
 auth_scheme = HTTPBearer()
 
 SQLModel.metadata.create_all(engine) 
 
-app = FastAPI(title="MastroPoll API Gateway")
-
-origins = [
-    "http://localhost",
-    "http://localhost:3000",
-    "http://127.0.0.1:5050",
-    "http://127.0.0.1:3000",
-    "http://127.0.0.1:8000",
-    "https://grafana.reinvent.witmo.eu"
-]
-
-# 2. Añadir el middleware a la aplicación
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=origins,           # Permite estos orígenes
-    allow_credentials=True,
-    allow_methods=["*"],             # Permite todos los métodos (GET, POST, etc.)
-    allow_headers=["*"],             # Permite todos los encabezados
-)
 credentials_exception = HTTPException(
     status_code=status.HTTP_401_UNAUTHORIZED,
     detail="No se pudo validar el token",
@@ -69,107 +55,6 @@ def get_session():
     """Generador para usar con Dependency Injection en FastAPI"""
     with Session(engine) as session:
         yield session
-
-
-class ScheduleTrialsForm(BaseModel):
-    name_trial: Annotated[str, StringConstraints(
-        strip_whitespace=True, min_length=1)]
-    start_time: datetime
-    duration: int
-
-
-class DeviceSessionManager(BaseModel):
-    device_source: str
-    api_tag: str
-    config_id: UUID
-
-class GlobalSessionState(BaseModel):
-    active_sessions: List[DeviceSessionManager] = []
-
-    def get_config_id(self, device_source: str, api_tag: str) -> Optional[UUID]:
-        """
-        Busca el config_id basándose en el dispositivo y el tag.
-        Retorna el UUID si existe coincidencia exacta, de lo contrario None.
-        """
-        # Buscamos el primer objeto que coincida con ambos criterios
-        session = next(
-            (s for s in self.active_sessions if s.device_source == device_source and s.api_tag == api_tag), 
-            None
-        )
-        
-        return session.config_id if session else None
-
-    def add_or_update_session(self, device_source: str, api_tag: str, config_id: UUID):
-        """
-        Busca si ya existe una sesión para ese source + tag.
-        Si existe, actualiza el UUID. Si no, añade una nueva.
-        """
-        # Intentamos encontrar una sesión existente
-        existing_session = next(
-            (s for s in self.active_sessions if s.device_source == device_source and s.api_tag == api_tag), 
-            None
-        )
-
-        if existing_session:
-            # Actualizamos la configuración activa (por si cambió el registro/intervalo)
-            existing_session.config_id = config_id
-        else:
-            # Creamos e insertamos un nuevo objeto de sesión
-            new_session = DeviceSessionManager(
-                device_source=device_source,
-                api_tag=api_tag,
-                config_id=config_id
-            )
-            self.active_sessions.append(new_session)
-
-    def remove_session(self, source: str, tag: str):
-        """Elimina la sesión de la lista de activos."""
-        self.active_sessions = [
-            s for s in self.active_sessions 
-            if not (s.device_source == source and s.api_tag == tag)
-        ]
-
-# Instancia global que vivirá en tu API
-session_state = GlobalSessionState()
-
-
-class DeviceConfigClass(BaseModel):
-    start_time: datetime= Field(..., description="Start time")
-    end_time: Optional[datetime] = None
-    device_source: str = Field(..., description="Device Description")
-    status: str = Field(..., description="Status")
-
-    device_id: int = Field(default=1, description="ID de la unidad Modbus")
-    modbus_register: int = Field(alias="register", description="Dirección del registro Modbus")
-    count: int = Field(default=1, description="Número de registros a leer")
-    type: int = Field(default=4, ge=3, le=4, description="Código de función: 3 o 4")
-    scale: float = Field(default=1.0)
-    signed: bool = Field(default=False)
-    float_mode: bool = Field(default=False, alias="float") # 'float' es palabra reservada en Python
-    bits: int = Field(default=16)
-    swap_words: bool = Field(default=False)
-    interval: float = Field(default=0.0)
-
-    # Campos que pueden ser null
-    formula: Optional[str] = None
-    min: Optional[float] = None
-    max: Optional[float] = None
-    no_color: bool = Field(default=False)
-    output: Optional[str] = None
-
-    # Campos de red y etiquetado
-    api_tag: Optional[str] = Field(default="default_node")
-    ip: str = Field(..., description="Dirección IP del dispositivo")
-
-    class Config:
-        populate_by_name = True # Permite usar 'float' en el JSON aunque el atributo sea 'float_mode'
-
-
-class DataPayload(BaseModel):
-    time: datetime
-    device_source: str
-    batch_data: List[List[Union[int, float, str, None]]]
-    status: str
 
 
 def get_config(payload:dict):
@@ -263,9 +148,12 @@ def finalize_device_config(device_source: str, api_tag: str):
         return None
 
 
+# Instancia global que vivirá en tu API
+session_state = GlobalSessionState()
+
 # --- Endpoints ---
 
-@app.post("/token")
+@router.post("/token")
 def login_for_access_token(device_source: str, secret: str):
     if secret != settings.secret_key:
         raise credentials_exception
@@ -273,7 +161,7 @@ def login_for_access_token(device_source: str, secret: str):
     return {"access_token": access_token, "token_type": "bearer"}
     
 
-@app.post("/config")
+@router.post("/config")
 async def receive_config(payload: dict, token: str = Depends(auth_scheme)):
     try:
         new_config = get_or_create_config(payload)
@@ -290,7 +178,7 @@ async def receive_config(payload: dict, token: str = Depends(auth_scheme)):
         return {"status": "error", "detail": str(e)}
 
 
-@app.post("/data/{device_source}")
+@router.post("/data/{device_source}")
 async def receive_data(device_source: str, payload: dict, token: str = Depends(auth_scheme)):
     # Verificamos cuántos registros se insertaron
     config_id = session_state.get_config_id(
@@ -316,7 +204,7 @@ async def receive_data(device_source: str, payload: dict, token: str = Depends(a
     }
 
 
-@app.post("/stop_reading/{device_source}")
+@router.post("/stop_reading/{device_source}")
 def stop_reading(device_source, payload: dict, token: str = Depends(auth_scheme)):
     api_tag = payload["api_tag"]
     # 1. Actualizar Base de Datos (Persistencia)
@@ -331,7 +219,7 @@ def stop_reading(device_source, payload: dict, token: str = Depends(auth_scheme)
     return {"status": "error", "message": "No se encontró sesión activa para cerrar"}
 
 
-@app.get("/get/{device_source}")
+@router.get("/get/{device_source}")
 def get_trials(device_source, token: str = Depends(auth_scheme)):
         
     with Session(engine) as session:
@@ -346,57 +234,7 @@ def get_trials(device_source, token: str = Depends(auth_scheme)):
         return configs
 
 
-# NO esta scurizado porque viene de grafana
-@app.post("/schedule_trial/{device_source}")
-def schedule_trial(form_data: ScheduleTrialsForm, device_source):
-    with Session(engine) as session:
-
-        db_trial = ScheduleTrials(
-            name_trial=form_data.name_trial,
-            start_time=form_data.start_time,
-            duration=form_data.duration,
-            status=TrialStatus.PENDING,
-            device_source=device_source
-        )
-        session.add(db_trial)
-        session.commit()
-        session.refresh(db_trial)
-        return db_trial
-
-
-@app.get("/pending_trials/{device_source}")
-async def pending_trials(device_source, token: str = Depends(auth_scheme)):
-
-    with Session(engine) as session:
-        statement = select(ScheduleTrials).where(
-            ScheduleTrials.status==TrialStatus.PENDING)
-        results = session.exec(statement)
-        configs = results.all()
-        return configs
-
-
-@app.patch("/update_trial/{trial_id}")
-async def update_trial_status(trial_id:UUID,
-    status: TrialStatus = Body(..., embed=True), token: str = Depends(auth_scheme)):
-
-    with Session(engine) as session:
-        # 1. Buscar el ensayo por ID
-        db_trial = session.get(ScheduleTrials, trial_id)
-        if not db_trial:
-            raise HTTPException(status_code=404, detail="Ensayo no encontrado")
-
-        db_trial.status = status
-
-        # 3. Guardar cambios
-        session.add(db_trial)
-        session.commit()
-        session.refresh(db_trial)
-
-        print(f"[*] Ensayo {trial_id} actualizado a {status}")
-        return db_trial
-
-
-@app.delete("/delete_config/{config_id}")
+@router.delete("/delete_config/{config_id}")
 async def delete_config(
     config_id: UUID,
     token: str = Depends(auth_scheme)

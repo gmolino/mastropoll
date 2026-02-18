@@ -108,7 +108,7 @@ async def get_pending_trials(client: httpx.AsyncClient):
 
     try:
         response = await client.get(
-            f"{settings.api_url}/pending_trials/{settings.device_source}",
+            f"{settings.api_url}/trials/pending/{settings.device_source}",
             headers=headers,
             timeout=10.0 # Siempre define un timeout en VPNs
         )
@@ -130,7 +130,7 @@ async def change_trial_status(client: httpx.AsyncClient, trial_id: UUID, status:
 
     try:
         response = await client.patch(
-            f"{settings.api_url}/update_trial/{trial_id}",
+            f"{settings.api_url}/trials/update/{trial_id}",
             json={"status": status},
             headers=headers
         )
