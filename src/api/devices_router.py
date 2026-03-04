@@ -219,7 +219,7 @@ def stop_reading(device_source, payload: dict, token: str = Depends(auth_scheme)
     return {"status": "error", "message": "No se encontró sesión activa para cerrar"}
 
 
-@router.get("/get/{device_source}")
+@router.get("/get_configs/{device_source}")
 def get_trials(device_source, token: str = Depends(auth_scheme)):
         
     with Session(engine) as session:

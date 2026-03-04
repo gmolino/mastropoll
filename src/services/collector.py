@@ -1,7 +1,15 @@
 import csv
 import os
 import struct
-
+import yaml
+from typing import List
+from pydantic import ValidationError
+from src.models.schemas import (
+    DeviceConfig,
+    RootConfig,
+    RegisterGroup,
+    ChannelConfig
+)
 
 GREEN = "\033[92m"
 YELLOW = "\033[93m"
@@ -11,17 +19,74 @@ BOLD = "\033[1m"
 
 MODBUS_32BIT_MAX = 0x7FFFFFFF  # 2,147,483,647
 
+def load_yaml_map(filepaths: list[str]) -> List[DeviceConfig]:
+    all_devices = []
+    for filepath in filepaths:
+        try:
+            with open(filepath, 'r') as f:
+                raw_data = yaml.safe_load(f)
+                # Validamos el archivo completo
+                config_obj = RootConfig.model_validate(raw_data)
+
+                # El 'file_id' del contenedor (Root)
+                f_id = config_obj.file_id or filepath
+
+                for dev in config_obj.devices:
+                    # Inyectamos el ID del archivo en el dispositivo
+                    dev.source_file_id = f_id
+                    all_devices.append(dev)
+
+        except ValidationError as e:
+                print(f"❌ Error de validación en {filepath}:\n{e.json()}")
+        except Exception as e:
+            print(f"❌ Error al leer el fichero {filepath}: {e}")
+    return all_devices
+
+
+def args_device_constructor(args_mapping: dict) -> RootConfig:
+
+        channel_unique = ChannelConfig(
+            channel=0,
+            item=f"Sensor_At_{args_mapping['register']}",
+            bits=args_mapping['bits'],
+            float=args_mapping['float'],
+            signed=args_mapping['signed'],
+            formula=args_mapping['formula'],
+            unit=None # O podrías mapearlo si tuvieras el campo
+        )
+        register_group = RegisterGroup(
+            device_id=args_mapping['device_id'],
+            address=args_mapping['register'],
+            type=args_mapping['type'],
+            count=args_mapping['count'],
+            channels=[channel_unique]
+        )
+
+        # 3. Creamos el Dispositivo (Gateway)
+        device = DeviceConfig(
+            reference=f"DEV_{args_mapping['ip']}",
+            gateway=args_mapping['ip'],
+            registers=[register_group],
+            source_file_id="DIRECT_CLI" # Marcamos que viene de la terminal
+        )
+        # root_config = RootConfig(
+        #     file_id="cli-single-shot",
+        #     devices=[device]
+        # )
+        return [device]
+
+
 def get_color_value(val, v_min, v_max, no_color):
     if no_color or not isinstance(val, (int, float)):
         return str(val)
-    
+
     # Lógica de colores según límites
     color = GREEN # Por defecto todo está bien
     if v_max is not None and val > v_max:
         color = RED + BOLD   # Peligro: por encima del máximo
     elif v_min is not None and val < v_min:
         color = YELLOW       # Aviso: por debajo del mínimo
-        
+
     return f"{color}{val:.2f}{RESET}"
 
 
@@ -40,7 +105,7 @@ def apply_custom_formula(x, formula_str):
     if not formula_str:
         return x
     try:
-        # Reemplazamos 'x' por el valor. 
+        # Reemplazamos 'x' por el valor.
         # Usamos un diccionario de nombres permitidos por seguridad
         allowed_names = {"x": x, "abs": abs, "round": round}
         # Evaluamos la expresión matemática
