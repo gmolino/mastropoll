@@ -1,46 +1,41 @@
 file_id: '4c8c8a26-112c-41bd-a3d2-f7a4fd7ba5f1'
 devices:
-- reference: moxa2
-  gateway: 192.168.2.178
+- reference: moxa1
+  gateway: 192.168.2.88
+  loop: 6
   registers:
   - address: 2048
     type: 4
-    loop: 20
-    count: 16
+    count: 8
     channels:
-    - channel: 0
-      item: "O2"
-      bits: 32
-      float: true
-      unit: "%"
-    - channel: 1
-      item: "CO2"
-      bits: 32
-      float: true
-      unit: "ppm"
     - channel: 2
-      item: "CO"
-      bits: 16
+      item: "ch1"
+      bits: 32
       signed: true
-      formula: "x / 10"
-    - channel: 3
-      item: "NO"
-      bits: 16
-    - channel: 4
-      item: "NOX"
-- reference: moxa3
-  gateway: 192.168.2.179
-  registers:
-  - address: 2048
+      scale: 0.1
+      unit: "ºC"
+  - address: 2056
     type: 4
-    loop: 20
-    count: 16
+    count: 8
+    channels:
+    - channel: 4
+      item: "ch31"
+      bits: 32
+      signed: true
+      scale: 0.1
+      unit: "ºC"
+- reference: opta1
+  gateway: 192.168.2.178
+  loop: 10
+  registers:
+  - address: 0
+    type: 4
+    count: 4
     channels:
     - channel: 0
-      item: "O2"
-      bits: 32
-      float: true
-      unit: "%"
+      item: "vA1"
+      bits: 16
+      signed: false
 
 # registers:
 #   0: "A0"
@@ -48,7 +43,6 @@ devices:
 #   2: "A2"
 #   3: "A3"
 #   4: "A4"
-
 
 # REGISTER_MAP = {
 #     3000: "O2",
@@ -69,4 +63,3 @@ devices:
 #     3106: "NOX",
 #     3108: "SO2"
 # }
-

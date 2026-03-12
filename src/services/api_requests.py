@@ -4,7 +4,6 @@ import requests
 import httpx
 from uuid import UUID
 
-from src.core.config import settings
 from src.services.auth import AuthClient
 from src.core.config import settings
 
@@ -21,7 +20,7 @@ def sanitize_value(val):
     return val
 
 
-async def post_args_to_api(args):
+async def post_args_to_api(dev, args):
 
     headers = await auth_client.get_auth_header()
     if not headers:
@@ -35,7 +34,8 @@ async def post_args_to_api(args):
         "start_time": datetime.now(timezone.utc).isoformat(),
         "end_time": None,
         "device_source": settings.device_source,
-        "modbus_config": config_dict,
+        "modbus_config": dev.dict(),
+        "api_tag": config_dict['api_tag'],
         "status": "running"
     }
     try:

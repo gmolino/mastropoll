@@ -70,6 +70,7 @@ def get_config(payload:dict):
 
 def get_or_create_config(payload: dict):
     full_data = {**payload, **payload["modbus_config"]}
+
     with Session(engine) as session:
         # 2. BUSCAR si ya existe
         statement = select(DeviceConfig).where(
@@ -87,15 +88,18 @@ def get_or_create_config(payload: dict):
             session.commit()
             session.refresh(existing_config)
             return existing_config
-
+        print("ESTOY AQU!!!!", full_data)
         # 3. SI NO EXISTE, crear e insertar
-        db_config = DeviceConfig.model_validate(full_data)
-        db_config.status = "running"
-        db_config.end_time = None 
+        try:
+            db_config = DeviceConfig.model_validate(full_data)
+            db_config.status = "running"
+            db_config.end_time = None 
 
-        session.add(db_config)
-        session.commit()
-        session.refresh(db_config)
+            session.add(db_config)
+            session.commit()
+            session.refresh(db_config)
+        except Exception as e:
+            print("CRITICO----------> ", e)
         return db_config
 
 
@@ -165,7 +169,7 @@ def login_for_access_token(device_source: str, secret: str):
 async def receive_config(payload: dict, token: str = Depends(auth_scheme)):
     try:
         new_config = get_or_create_config(payload)
-
+        print("ZHIRA", new_config)
         # Crear sesión DeviceSessionManager
         session_state.add_or_update_session(
             device_source=new_config.device_source,
@@ -187,7 +191,7 @@ async def receive_data(device_source: str, payload: dict, token: str = Depends(a
     )
     if config_id is None:
         recovered_config = get_config(payload)
-
+        print("--------> ", recovered_config)
         # Update sesión DeviceSessionManager, API restored...
         session_state.add_or_update_session(
             device_source=recovered_config.device_source,

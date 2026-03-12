@@ -24,14 +24,14 @@ class DeviceConfigBase(SQLModel):
     )
     device_source: str = Field(index=True)
     api_tag: str
-    ip: str
+    ip: str = Field(alias="gateway", default="")
     status: str = Field(default="running")
 
     # Configuración de Modbus (Campos que definimos en el argparse)
     device_id: int = Field(default=1)
-    modbus_register: int = Field(alias="register", description="Dirección del registro Modbus")
-    count: int
-    type: int
+    modbus_register: int = Field(alias="register", description="Dirección del registro Modbus", default=0)
+    count: int = Field(default=1)
+    type: int = Field(default=4)
     scale: float = Field(default=1.0)
     signed: bool = Field(default=False)
     float_mode: bool = Field(default=False) # Evitamos usar 'float' como nombre de variable

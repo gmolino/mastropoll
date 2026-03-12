@@ -2,7 +2,9 @@ import csv
 import os
 import struct
 import yaml
+import datetime
 from typing import List
+
 from pydantic import ValidationError
 from src.models.schemas import (
     DeviceConfig,
@@ -45,35 +47,60 @@ def load_yaml_map(filepaths: list[str]) -> List[DeviceConfig]:
 
 def args_device_constructor(args_mapping: dict) -> RootConfig:
 
-        channel_unique = ChannelConfig(
-            channel=0,
-            item=f"Sensor_At_{args_mapping['register']}",
-            bits=args_mapping['bits'],
-            float=args_mapping['float'],
-            signed=args_mapping['signed'],
-            formula=args_mapping['formula'],
-            unit=None # O podrías mapearlo si tuvieras el campo
-        )
-        register_group = RegisterGroup(
-            device_id=args_mapping['device_id'],
-            address=args_mapping['register'],
-            type=args_mapping['type'],
-            count=args_mapping['count'],
-            channels=[channel_unique]
+    # Calculamos cuántos registros consume cada canal para saber cuántos canales crear
+    # Si bits=16, regs_per_channel=1. Si bits=32, regs_per_channel=2.
+    regs_per_channel = args_mapping['bits'] // 16
+
+    # Calculamos el número total de canales lógicos que caben en ese 'count'
+    num_channels = args_mapping['count'] // regs_per_channel
+
+    # Creamos la lista de canales usando un bucle
+    channels_list = []
+    for i in range(num_channels):
+        # El desplazamiento real en registros (0, 2, 4...)
+        current_offset = i * regs_per_channel
+        # Dirección base para este canal específico
+        actual_register = args_mapping['register'] + current_offset
+
+        channels_list.append(
+            ChannelConfig(
+                channel=current_offset,
+                item=f"CH{actual_register}",
+                bits=args_mapping['bits'],
+                float=args_mapping['float'],
+                signed=args_mapping['signed'],
+                formula=args_mapping['formula'],
+                scale=args_mapping['scale'],
+                swap_words=args_mapping['swap_words'],
+                min=args_mapping['min'],
+                max=args_mapping['max'],
+                no_color=args_mapping['no_color'],
+                unit=None
+            )
         )
 
-        # 3. Creamos el Dispositivo (Gateway)
-        device = DeviceConfig(
-            reference=f"DEV_{args_mapping['ip']}",
-            gateway=args_mapping['ip'],
-            registers=[register_group],
-            source_file_id="DIRECT_CLI" # Marcamos que viene de la terminal
-        )
-        # root_config = RootConfig(
-        #     file_id="cli-single-shot",
-        #     devices=[device]
-        # )
-        return [device]
+    # Creamos el grupo con la lista completa
+    register_group = RegisterGroup(
+        device_id=args_mapping['device_id'],
+        address=args_mapping['register'],
+        type=args_mapping['type'],
+        count=args_mapping['count'],
+        channels=channels_list # <--- Pasamos la lista generada
+    )
+
+    # 3. Creamos el Dispositivo (Gateway)
+    device = DeviceConfig(
+        reference=f"DEV_{args_mapping['ip']}",
+        gateway=args_mapping['ip'],
+        registers=[register_group],
+        loop=args_mapping['interval'],
+        source_file_id="DIRECT_CLI" # Marcamos que viene de la terminal
+    )
+    # root_config = RootConfig(
+    #     file_id="cli-single-shot",
+    #     devices=[device]
+    # )
+    return [device]
 
 
 def get_color_value(val, v_min, v_max, no_color):
@@ -154,3 +181,36 @@ def signed_16bit_to_float(registro_modbus_int, scale_factor):
         int_value_signed = registro_modbus_int
 
     return int_value_signed * scale_factor
+
+
+def log_device_startup(device: DeviceConfig):
+    """Imprime un banner profesional con la configuración del dispositivo al arrancar el hilo."""
+
+    # Colores ANSI para terminales Linux
+    BLUE = "\033[94m"
+    GREEN = "\033[92m"
+    CYAN = "\033[96m"
+    YELLOW = "\033[93m"
+    RESET = "\033[0m"
+    BOLD = "\033[1m"
+
+    timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    # Calculamos el total de registros para el log
+    total_regs = sum(group.count for group in device.registers)
+    total_channels = sum(len(group.channels) for group in device.registers)
+
+    print(f"\n{BLUE}{'='*60}{RESET}")
+    print(f"{BOLD}{GREEN}🚀 STARTING MONITORING THREAD{RESET}")
+    print(f"{CYAN}Timestamp:{RESET}  {timestamp}")
+    print(f"{CYAN}Device:{RESET}     {BOLD}{device.reference}{RESET}")
+    print(f"{CYAN}Gateway:{RESET}    {YELLOW}{device.gateway}{RESET}")
+    print(f"{CYAN}Loop Int:{RESET}   {device.loop}s")
+    print(f"{CYAN}Source:{RESET}     {device.source_file_id}")
+    print(f"{BLUE}{'-'*60}{RESET}")
+
+    for i, group in enumerate(device.registers):
+        ch_names = ", ".join([ch.item for ch in group.channels])
+        print(f"  {BOLD}Group {i+1}:{RESET} Addr {group.address} | DeviceId {group.device_id} | Count {group.count} | Type FC{group.type}")
+        print(f"           {BOLD}Channels:{RESET} [{ch_names}]")
+    print(f"{BLUE}{'='*60}{RESET}\n")

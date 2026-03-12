@@ -9,18 +9,23 @@ class ChannelConfig(BaseModel):
     signed: bool = False
     unit: Optional[str] = None
     formula: Optional[str] = None
+    swap_words: bool = False
+    scale: float = 1.0
+    min: Optional[int] = None
+    max: Optional[int] = None
+    no_color: bool = False
 
 class RegisterGroup(BaseModel):
     device_id: int = 1
     address: int
     type: int = 4
-    loop: int = 1
     count: int = 1
     channels: List[ChannelConfig]
 
 class DeviceConfig(BaseModel):
     reference: str
     gateway: str
+    loop: int = 0
     registers: List[RegisterGroup]
     source_file_id: Optional[str] = "N/A"
 
