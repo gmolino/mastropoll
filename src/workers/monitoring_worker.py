@@ -11,17 +11,18 @@ from datetime import datetime
 
 from pymodbus.client import ModbusTcpClient
 
+from src.core.logger import setup_custom_logger
 from src.core.config import settings
+
+from src.models.schemas import (
+    DataCompaign
+)
+
 from src.services.api_requests import (
     post_args_to_api,
     post_batch_data_to_api,
     post_stop_reading
 )
-
-from src.models.schemas import (
-    DeviceConfig
-)
-
 from src.services.collector import (
     get_color_value,
     write_to_csv,
@@ -36,6 +37,16 @@ from src.services.collector import (
     BOLD
 )
 
+logger = setup_custom_logger("Monitoring")
+
+# Type 4 (Input Registers) -> Prefijo 30000
+# Type 3 (Holding Registers) -> Prefijo 40000
+MODBUS_PREFIXES = {
+    4: 30000,
+    3: 40000
+}
+
+
 # Semáforo para limitar, por ejemplo, a 5 peticiones simultáneas totales en el sistema
 MAX_CONCURRENT_REQUESTS = 5
 network_semaphore = threading.Semaphore(MAX_CONCURRENT_REQUESTS)
@@ -49,8 +60,8 @@ async def async_post_logic(device, data):
     await post_batch_data_to_api(device.api_tag, data)
 
 
-def device_worker(device: DeviceConfig, arg):
-    print(f"[THREAD] Iniciando hilo para {device.reference} ({device.gateway})")
+def device_worker(device: DataCompaign, arg):
+    logger.info(f"[THREAD] Iniciando hilo para {device.reference} ({device.gateway})")
 
     # Aseguramos un Lock para esta IP específica para no colapsar el hardware
     if device.gateway not in gateway_locks:
@@ -60,7 +71,7 @@ def device_worker(device: DeviceConfig, arg):
 
     # 2. Client configuration
     client = ModbusTcpClient(device.gateway, port=502)
-    print(f"Connecting to {device.gateway}...")
+    logger.info(f"Connecting to {device.gateway}...")
 
     # Creamos un bucle de eventos específico para este hilo
     loop = asyncio.new_event_loop()
@@ -76,6 +87,7 @@ def device_worker(device: DeviceConfig, arg):
                             raise ConnectionError(f"No route to host {device.gateway}")
 
                     for register in device.registers:
+                        base_prefix = MODBUS_PREFIXES.get(register.type, 40000)
                         # 3. Reading logic based on type (-t)
                         if register.type == 4:
                             # Function 04: Read Input Registers
@@ -86,17 +98,17 @@ def device_worker(device: DeviceConfig, arg):
 
                         # 4. Error handling and Payload Decoding
                         if result.isError():
-                            print(f"Modbus Error: {result}")
+                            logger.error(f"Modbus Error: {result}")
                             return
 
                         regs = result.registers
                         # Dentro del worker, después de una lectura exitosa:
                         timestamp = datetime.now().strftime("%H:%M:%S")
                         if regs:
-                            print(f"\n[{timestamp}] {GREEN}POLL{RESET} | {BOLD}{device.gateway:15}{RESET} | REGS: {regs} | Status: {GREEN}OK{RESET}")
+                            logger.info(f"\n[{timestamp}] {GREEN}POLL{RESET} | {BOLD}{device.gateway:15}{RESET} | REGS: {regs} | Status: {GREEN}OK{RESET}")
                         else: 
                             # En caso de error:
-                            print(f"\n[{timestamp}] {YELLOW}WARN{RESET} | {BOLD}{device.reference:15}{RESET} | IP: {device.gateway:15} | Status: {YELLOW}TIMEOUT{RESET}")
+                            logger.error(f"\n[{timestamp}] {YELLOW}WARN{RESET} | {BOLD}{device.reference:15}{RESET} | IP: {device.gateway:15} | Status: {YELLOW}TIMEOUT{RESET}")
                             #TODO: RETURN?
 
                         batch_data = []
@@ -109,14 +121,14 @@ def device_worker(device: DeviceConfig, arg):
 
                             # Verificamos que no nos hayamos salido del array (safety check)
                             if len(current_regs) < num_regs:
-                                print(f"⚠️ Error: Faltan registros para el canal {channel.item}")
+                                logger.error(f"⚠️ Error: Faltan registros para el canal {channel.item}")
                                 break
 
                             # --- Lógica de SWAP ---
                             if channel.swap_words:
                                 current_regs = current_regs[::-1]
 
-                            start_addr = register.address + channel.channel
+                            start_addr = base_prefix + register.address + channel.channel
                             end_addr = start_addr + num_regs - 1
 
                             if num_regs == 1:
@@ -162,41 +174,43 @@ def device_worker(device: DeviceConfig, arg):
                             status = get_color_value(final_val, channel.min, channel.max, channel.no_color)
                             print(f"{addr_range:<10} | {raw_str:<10} | {status}")
 
-                            batch_data.append((start_addr, channel.item, final_val))
+                            # Crea lista para enviar a base de datos si valor válido
+                            if final_val is not None:
+                                batch_data.append((start_addr, channel.item, final_val))
 
                         if arg.api_tag:
-                            print(batch_data)
+                            logger.info(batch_data)
                             try:
                                 loop.run_until_complete(
                                     post_batch_data_to_api(arg.api_tag, batch_data)
                                 )
                             except Exception as e:
-                                print(f"❌ Error crítico de API: {e}")
+                                logger.error(f"❌ Error crítico de API: {e}")
 
                 # 2. Esperar según el parámetro 'loop' (intervalo)
-                print(f"\nPress Ctrl+C to stop. Refreshing in {device.loop}s...", end="\r")
+                logger.info(f"\nPress Ctrl+C to stop. Refreshing in {device.loop}s...")#, end="\r"
                 time.sleep(device.loop)
 
                 # Opcional: limpiar la pantalla en cada iteración (estilo watch)
-                # print("\033[H\033[J", end="")
+                # logger.info("\033[H\033[J", end="")
 
             except (ConnectionError, Exception) as e:
                 # Capturamos el error para que el hilo no muera
-                print(f"❌ [{device.reference}] Error durante el ciclo: {e}")
+                logger.error(f"❌ [{device.reference}] Error durante el ciclo: {e}")
                 # Forzamos el cierre para asegurar una reconexión limpia en la próxima vuelta
                 client.close()
 
             # --- CONTROL DE SALIDA si loop es 0 ---
             if device.loop == 0:
-                print(f"🏁 [{device.reference}] Finalizando (One-shot).")
+                logger.info(f"🏁 [{device.reference}] Finalizando (One-shot).")
                 client.close()
                 return # Mata el hilo limpiamente
 
             time.sleep(device.loop)
 
     except (KeyboardInterrupt):
-        print("\n\nMonitoring stopped by user.")
+        logger.error("\n\nMonitoring stopped by user.")
     except Exception as e:
-        print(f"❌ Error crítico en hilo {device.reference}: {e}")
+        logger.error(f"❌ Error crítico en hilo {device.reference}: {e}")
     finally:
         client.close()

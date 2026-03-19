@@ -8,6 +8,12 @@ devices:
     type: 4
     count: 8
     channels:
+    - channel: 0
+      item: "ch0"
+      bits: 32
+      signed: true
+      scale: 0.1
+      unit: "ºC"
     - channel: 2
       item: "ch1"
       bits: 32

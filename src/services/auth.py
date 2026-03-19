@@ -34,7 +34,7 @@ class AuthClient(BaseModel):
             return {
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
-                "X-Device-ID": settings.device_source
+                "X-Device-ID": settings.node_source
             }
         return {}
     
@@ -44,7 +44,7 @@ class AuthClient(BaseModel):
         async with httpx.AsyncClient() as client:
             response = await client.post(
                 f"{settings.api_url}/token", 
-                params={"device_source": settings.device_source, "secret": settings.secret_key}
+                params={"node_source": settings.node_source, "secret": settings.secret_key}
             )
             if response.status_code == 200:
                 self.token = response.json()["access_token"]

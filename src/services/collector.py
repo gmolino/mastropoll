@@ -7,21 +7,28 @@ from typing import List
 
 from pydantic import ValidationError
 from src.models.schemas import (
-    DeviceConfig,
+    DataCompaign,
     RootConfig,
     RegisterGroup,
     ChannelConfig
 )
 
-GREEN = "\033[92m"
-YELLOW = "\033[93m"
-RED = "\033[91m"
-RESET = "\033[0m"
-BOLD = "\033[1m"
+from src.core.logger import (
+    setup_custom_logger,
+    GREEN,
+    YELLOW,
+    RED,
+    RESET,
+    BLUE,
+    CYAN,
+    BOLD
+)
+
+logger = setup_custom_logger("Collector")
 
 MODBUS_32BIT_MAX = 0x7FFFFFFF  # 2,147,483,647
 
-def load_yaml_map(filepaths: list[str]) -> List[DeviceConfig]:
+def load_yaml_map(filepaths: list[str]) -> List[DataCompaign]:
     all_devices = []
     for filepath in filepaths:
         try:
@@ -39,9 +46,9 @@ def load_yaml_map(filepaths: list[str]) -> List[DeviceConfig]:
                     all_devices.append(dev)
 
         except ValidationError as e:
-                print(f"❌ Error de validación en {filepath}:\n{e.json()}")
+                logger.error(f"❌ Error de validación en {filepath}:\n{e.json()}")
         except Exception as e:
-            print(f"❌ Error al leer el fichero {filepath}: {e}")
+            logger.error(f"❌ Error al leer el fichero {filepath}: {e}")
     return all_devices
 
 
@@ -89,7 +96,7 @@ def args_device_constructor(args_mapping: dict) -> RootConfig:
     )
 
     # 3. Creamos el Dispositivo (Gateway)
-    device = DeviceConfig(
+    device = DataCompaign(
         reference=f"DEV_{args_mapping['ip']}",
         gateway=args_mapping['ip'],
         registers=[register_group],
@@ -183,16 +190,8 @@ def signed_16bit_to_float(registro_modbus_int, scale_factor):
     return int_value_signed * scale_factor
 
 
-def log_device_startup(device: DeviceConfig):
+def log_device_startup(device: DataCompaign):
     """Imprime un banner profesional con la configuración del dispositivo al arrancar el hilo."""
-
-    # Colores ANSI para terminales Linux
-    BLUE = "\033[94m"
-    GREEN = "\033[92m"
-    CYAN = "\033[96m"
-    YELLOW = "\033[93m"
-    RESET = "\033[0m"
-    BOLD = "\033[1m"
 
     timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 

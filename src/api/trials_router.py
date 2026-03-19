@@ -29,19 +29,11 @@ auth_scheme = HTTPBearer()
 
 SQLModel.metadata.create_all(engine) 
 
-# echo=True. Muestra el SQL real en la consola
-engine = create_engine(
-    DB_URL,
-    echo=False,
-    pool_size=5,    # Mantiene 5 conexiones abiertas para mayor velocidad
-    max_overflow=10 # Permite hasta 10 conexiones extra en picos de carga
-)
-
 # --- Endpoints ---
 
 # NO esta securizado porque viene de grafana
-@router.post("/schedule/{device_source}")
-def schedule_trial(form_data: ScheduleTrialsForm, device_source):
+@router.post("/schedule/{node_source}")
+def schedule_trial(form_data: ScheduleTrialsForm, node_source):
     with Session(engine) as session:
 
         db_trial = ScheduleTrials(
@@ -49,28 +41,17 @@ def schedule_trial(form_data: ScheduleTrialsForm, device_source):
             start_time=form_data.start_time,
             duration=form_data.duration,
             status=TrialStatus.PENDING,
-            device_source=device_source
+            node_source=node_source
         )
         session.add(db_trial)
         session.commit()
         session.refresh(db_trial)
         return db_trial
 
-
-@router.get("/pending/{device_source}")
-async def pending_trials(device_source, token: str = Depends(auth_scheme)):
-
-    with Session(engine) as session:
-        statement = select(ScheduleTrials).where(
-            ScheduleTrials.status==TrialStatus.PENDING)
-        results = session.exec(statement)
-        configs = results.all()
-        return configs
-
-
-@router.patch("/update/{trial_id}")
+# NO esta securizado porque viene de grafana: , token: str = Depends(auth_scheme)
+@router.post("/update/{trial_id}")
 async def update_trial_status(trial_id:UUID,
-    status: TrialStatus = Body(..., embed=True), token: str = Depends(auth_scheme)):
+    status: TrialStatus = Body(..., embed=True)):
 
     with Session(engine) as session:
         # 1. Buscar el ensayo por ID
@@ -87,3 +68,26 @@ async def update_trial_status(trial_id:UUID,
 
         print(f"[*] Ensayo {trial_id} actualizado a {status}")
         return db_trial
+
+
+@router.get("/pending/{node_source}")
+async def pending_trials(node_source, token: str = Depends(auth_scheme)):
+
+    with Session(engine) as session:
+        statement = select(ScheduleTrials).where(
+            ScheduleTrials.status==TrialStatus.PENDING)
+        results = session.exec(statement)
+        configs = results.all()
+        return configs
+
+
+@router.get("/cancelled/{node_source}/{trial_id}")
+async def pending_trials(node_source, trial_id:UUID, token: str = Depends(auth_scheme)):
+
+    with Session(engine) as session:
+        statement = select(ScheduleTrials).where(
+            ScheduleTrials.id == trial_id,
+            ScheduleTrials.status==TrialStatus.CANCELLED)
+        results = session.exec(statement)
+        configs = results.first()
+        return configs

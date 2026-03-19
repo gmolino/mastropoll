@@ -4,6 +4,7 @@ import requests
 import httpx
 from uuid import UUID
 
+from src.core.logger import setup_custom_logger
 from src.services.auth import AuthClient
 from src.core.config import settings
 
@@ -11,6 +12,7 @@ from src.models.models import (
     TrialStatus
     )
 
+logger = setup_custom_logger("APIRequest")
 auth_client = AuthClient()
 
 def sanitize_value(val):
@@ -33,7 +35,7 @@ async def post_args_to_api(dev, args):
     payload = {
         "start_time": datetime.now(timezone.utc).isoformat(),
         "end_time": None,
-        "device_source": settings.device_source,
+        "node_source": settings.node_source,
         "modbus_config": dev.dict(),
         "api_tag": config_dict['api_tag'],
         "status": "running"
@@ -46,9 +48,9 @@ async def post_args_to_api(dev, args):
             timeout=5
         )
         response.raise_for_status()
-        print(f"Successfully sent trial data to the API")
+        logger.info(f"Successfully sent trial data to the API")
     except Exception as e:
-        print(f"Error al informar a la API: {e}")
+        logger.error(f"Error al informar a la API: {e}")
 
 
 async def post_batch_data_to_api(api_tag, batch_data):
@@ -60,22 +62,22 @@ async def post_batch_data_to_api(api_tag, batch_data):
     batch_data_sanitized = [(addr, label, sanitize_value(val)) for addr, label, val in batch_data]
     payload = {
         "time": datetime.now(timezone.utc).isoformat(),
-        "device_source": settings.device_source,
+        "node_source": settings.node_source,
         "batch_data": batch_data_sanitized,
         "api_tag": api_tag,
         "status": "running"
     }
     try:
         response = requests.post(
-            f"{settings.api_url}/data/{settings.device_source}",
+            f"{settings.api_url}/data/{settings.node_source}",
             json=payload,
             headers=headers,
             timeout=5
         )
         response.raise_for_status()
-        print(f"Successfully sent Data values to the API")
+        logger.info(f"Successfully sent Data values to the API")
     except Exception as e:
-        print(f"Error al informar a la API: {e}")
+        logger.error(f"Error al informar a la API: {e}")
 
 
 async def post_stop_reading(api_tag):
@@ -89,15 +91,15 @@ async def post_stop_reading(api_tag):
     }
     try:
         response = requests.post(
-            f"{settings.api_url}/stop_reading/{settings.device_source}",
+            f"{settings.api_url}/stop_reading/{settings.node_source}",
             json=payload,
             headers=headers,
             timeout=5
         )
         response.raise_for_status()
-        print(f"Successfully sent Stop trial to the API")
+        logger.info(f"Successfully sent Stop trial to the API")
     except Exception as e:
-        print(f"Error al informar a la API: {e}")
+        logger.error(f"Error al informar a la API: {e}")
 
 
 async def get_pending_trials(client: httpx.AsyncClient):
@@ -108,7 +110,7 @@ async def get_pending_trials(client: httpx.AsyncClient):
 
     try:
         response = await client.get(
-            f"{settings.api_url}/trials/pending/{settings.device_source}",
+            f"{settings.api_url}/trials/pending/{settings.node_source}",
             headers=headers,
             timeout=10.0 # Siempre define un timeout en VPNs
         )
@@ -117,9 +119,31 @@ async def get_pending_trials(client: httpx.AsyncClient):
             return data
 
     except httpx.RequestError as e:
-        print(f"Error de red al conectar con la API: {e}")
+        logger.info(f"Error de red al conectar con la API: {e}")
     except Exception as e:
-        print(f"Error inesperado: {e}")
+        logger.error(f"Error inesperado: {e}")
+
+
+async def get_cancelled_trials(client: httpx.AsyncClient, trial_id: UUID):
+
+    headers = await auth_client.get_auth_header()
+    if not headers:
+        return
+
+    try:
+        response = await client.get(
+            f"{settings.api_url}/trials/cancelled/{settings.node_source}/{trial_id}",
+            headers=headers,
+            timeout=10.0 # Siempre define un timeout en VPNs
+        )
+        if response.status_code == 200:
+            data = response.json()
+            return data
+
+    except httpx.RequestError as e:
+        logger.info(f"Error de red al conectar con la API: {e}")
+    except Exception as e:
+        logger.error(f"Error inesperado: {e}")
 
 
 async def change_trial_status(client: httpx.AsyncClient, trial_id: UUID, status:TrialStatus):
@@ -129,12 +153,12 @@ async def change_trial_status(client: httpx.AsyncClient, trial_id: UUID, status:
         return
 
     try:
-        response = await client.patch(
+        response = await client.post(
             f"{settings.api_url}/trials/update/{trial_id}",
             json={"status": status},
             headers=headers
         )
         if response.status_code == 200:
-            print(f"ID {trial_id} actualizado status en la API.")
+            logger.info(f"ID {trial_id} actualizado status en la API.")
     except Exception as e:
-        print(f"Error crítico: No se pudo marcar el ensayo como iniciado: {e}")
+        logger.error(f"Error crítico: No se pudo marcar el ensayo como iniciado: {e}")

@@ -14,7 +14,7 @@ class SensorSettings(BaseSettings):
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 60 * 24 * 7 # 1 semana para los sensores
 
-    device_source: str = Field(alias="DEVICE_SOURCE")
+    node_source: str = Field(alias="NODE_SOURCE")
     api_url: str = Field(alias="API_URL")
     
     user: str = Field(alias="PGSQL_USER", default="postgres")
@@ -23,6 +23,7 @@ class SensorSettings(BaseSettings):
     port: int = Field(alias="PGSQL_PORT", default="5432")
     db: str = Field(alias="PGSQL_DATABASE")
 
+    data_table: str = Field(alias="DATA_TABLE")
     model_config = SettingsConfigDict(
         # Esto construye la ruta absoluta al .env
         env_file=os.path.join(BASE_DIR, ".env"),

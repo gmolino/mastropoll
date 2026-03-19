@@ -13,7 +13,7 @@ from src.api.schemas import (
     GlobalSessionState
 )
 from src.models.models import (
-    DeviceConfig,
+    DataCompaign,
     SensorReading
     )
 
@@ -35,14 +35,6 @@ credentials_exception = HTTPException(
     headers={"WWW-Authenticate": "Bearer"},
 )
 
-# echo=True. Muestra el SQL real en la consola
-engine = create_engine(
-    DB_URL,
-    echo=False,
-    pool_size=5,    # Mantiene 5 conexiones abiertas para mayor velocidad
-    max_overflow=10 # Permite hasta 10 conexiones extra en picos de carga
-)
-
 
 def create_access_token(data: dict):
     to_encode = data.copy()
@@ -60,9 +52,9 @@ def get_session():
 def get_config(payload:dict):
     with Session(engine) as session:
         # 2. BUSCAR si ya existe
-        statement = select(DeviceConfig).where(
-            DeviceConfig.device_source == payload["device_source"],
-            DeviceConfig.api_tag == payload["api_tag"]
+        statement = select(DataCompaign).where(
+            DataCompaign.node_source == payload["node_source"],
+            DataCompaign.api_tag == payload["api_tag"]
         )
         existing_config = session.exec(statement).first()
     return existing_config
@@ -73,9 +65,9 @@ def get_or_create_config(payload: dict):
 
     with Session(engine) as session:
         # 2. BUSCAR si ya existe
-        statement = select(DeviceConfig).where(
-            DeviceConfig.device_source == full_data["device_source"],
-            DeviceConfig.api_tag == full_data["api_tag"]
+        statement = select(DataCompaign).where(
+            DataCompaign.node_source == full_data["node_source"],
+            DataCompaign.api_tag == full_data["api_tag"]
         )
         existing_config = session.exec(statement).first()
 
@@ -88,10 +80,10 @@ def get_or_create_config(payload: dict):
             session.commit()
             session.refresh(existing_config)
             return existing_config
-        print("ESTOY AQU!!!!", full_data)
+
         # 3. SI NO EXISTE, crear e insertar
         try:
-            db_config = DeviceConfig.model_validate(full_data)
+            db_config = DataCompaign.model_validate(full_data)
             db_config.status = "running"
             db_config.end_time = None 
 
@@ -99,7 +91,7 @@ def get_or_create_config(payload: dict):
             session.commit()
             session.refresh(db_config)
         except Exception as e:
-            print("CRITICO----------> ", e)
+            print("ERROR ", e)
         return db_config
 
 
@@ -131,14 +123,14 @@ def insert_batch_readings(payload: dict, config_id: UUID):
         return len(readings_to_insert)
 
 
-def finalize_device_config(device_source: str, api_tag: str):
+def finalize_device_config(node_source: str, api_tag: str):
     """
     Busca la configuración activa y le asigna el end_time actual.
     """
     with Session(engine) as session:
-        statement = select(DeviceConfig).where(
-            DeviceConfig.device_source == device_source,
-            DeviceConfig.api_tag == api_tag
+        statement = select(DataCompaign).where(
+            DataCompaign.node_source == node_source,
+            DataCompaign.api_tag == api_tag
         )
         db_config = session.exec(statement).first()
 
@@ -158,10 +150,10 @@ session_state = GlobalSessionState()
 # --- Endpoints ---
 
 @router.post("/token")
-def login_for_access_token(device_source: str, secret: str):
+def login_for_access_token(node_source: str, secret: str):
     if secret != settings.secret_key:
         raise credentials_exception
-    access_token = create_access_token(data={"sub": device_source})
+    access_token = create_access_token(data={"sub": node_source})
     return {"access_token": access_token, "token_type": "bearer"}
     
 
@@ -169,10 +161,9 @@ def login_for_access_token(device_source: str, secret: str):
 async def receive_config(payload: dict, token: str = Depends(auth_scheme)):
     try:
         new_config = get_or_create_config(payload)
-        print("ZHIRA", new_config)
         # Crear sesión DeviceSessionManager
         session_state.add_or_update_session(
-            device_source=new_config.device_source,
+            node_source=new_config.node_source,
             api_tag=new_config.api_tag,
             config_id=new_config.id
         )
@@ -182,19 +173,18 @@ async def receive_config(payload: dict, token: str = Depends(auth_scheme)):
         return {"status": "error", "detail": str(e)}
 
 
-@router.post("/data/{device_source}")
-async def receive_data(device_source: str, payload: dict, token: str = Depends(auth_scheme)):
+@router.post("/data/{node_source}")
+async def receive_data(node_source: str, payload: dict, token: str = Depends(auth_scheme)):
     # Verificamos cuántos registros se insertaron
     config_id = session_state.get_config_id(
-        device_source=payload['device_source'],
+        node_source=node_source,
         api_tag=payload['api_tag']
     )
     if config_id is None:
         recovered_config = get_config(payload)
-        print("--------> ", recovered_config)
         # Update sesión DeviceSessionManager, API restored...
         session_state.add_or_update_session(
-            device_source=recovered_config.device_source,
+            node_source=recovered_config.node_source,
             api_tag=recovered_config.api_tag,
             config_id=recovered_config.id
         )
@@ -204,36 +194,36 @@ async def receive_data(device_source: str, payload: dict, token: str = Depends(a
     return {
         "status": "success",
         "inserted": count,
-        "device": payload["device_source"]
+        "device": payload["node_source"]
     }
 
 
-@router.post("/stop_reading/{device_source}")
-def stop_reading(device_source, payload: dict, token: str = Depends(auth_scheme)):
+@router.post("/stop_reading/{node_source}")
+def stop_reading(node_source, payload: dict, token: str = Depends(auth_scheme)):
     api_tag = payload["api_tag"]
     # 1. Actualizar Base de Datos (Persistencia)
-    closed_config = finalize_device_config(device_source, api_tag)
+    closed_config = finalize_device_config(node_source, api_tag)
 
     if closed_config:
         # 2. Limpiar Memoria (Caché en tiempo de ejecución)
         # Suponiendo que añadimos un método 'remove' a tu clase GlobalSessionState
-        session_state.remove_session(device_source, api_tag)
+        session_state.remove_session(node_source, api_tag)
 
         return {"status": "success", "message": f"Config {closed_config.id} cerrada a las {closed_config.end_time}"}
     return {"status": "error", "message": "No se encontró sesión activa para cerrar"}
 
 
-@router.get("/get_configs/{device_source}")
-def get_trials(device_source, token: str = Depends(auth_scheme)):
+@router.get("/get_configs/{node_source}")
+def get_trials(node_source, token: str = Depends(auth_scheme)):
         
     with Session(engine) as session:
         # 1. Creamos la sentencia de selección
-        statement = select(DeviceConfig).where(DeviceConfig.device_source==device_source)
+        statement = select(DataCompaign).where(DataCompaign.node_source==node_source)
 
         # 2. Ejecutamos y obtenemos los resultados
         results = session.exec(statement)
 
-        # 3. Convertimos a una lista de objetos DeviceConfig
+        # 3. Convertimos a una lista de objetos DataCompaign
         configs = results.all()
         return configs
 
@@ -248,7 +238,7 @@ async def delete_config(
     """
     with Session(engine) as session:
         # 1. Buscar el recurso
-        device = session.get(DeviceConfig, config_id)
+        device = session.get(DataCompaign, config_id)
 
         if not device:
             raise HTTPException(

@@ -4,34 +4,24 @@ import argparse
 import asyncio
 import threading
 import time
-from typing import List
-from datetime import datetime
 
-from pymodbus.client import ModbusTcpClient
-
-from src.core.config import settings
-from src.services.api_requests import (
-    post_args_to_api,
-    post_batch_data_to_api,
-    post_stop_reading
+from src.core.logger import (
+    setup_custom_logger
 )
 
-from src.models.schemas import (
-    DeviceConfig
+from src.services.api_requests import (
+    post_args_to_api,
+    post_stop_reading
 )
 
 from src.workers.monitoring_worker import device_worker
 from src.services.collector import (
     load_yaml_map,
     args_device_constructor,
-    log_device_startup,
-    GREEN,
-    YELLOW,
-    RED,
-    RESET,
-    BOLD
+    log_device_startup
 )
 
+logger = setup_custom_logger("MainMastroPoll")
 
 # Excepción personalizada
 class GracefulExit(Exception):
@@ -82,7 +72,7 @@ def obtener_tus_args():
     if not args.map and not args.ip:
         parser.error("Debe proporcionar una IP o un archivo --map")
     if args.map and args.ip:
-        print("⚠️  Advertencia: Se ha proporcionado IP y --map. La IP manual será ignorada.")
+        logger.error("⚠️  Advertencia: Se ha proporcionado IP y --map. La IP manual será ignorada.")
     return args
 
 
@@ -104,7 +94,7 @@ async def main(args):
             try:
                 await post_args_to_api(dev, args)
             except Exception as e:
-                print(f"❌ Error crítico de API: {e}")
+                logger.error(f"❌ Error crítico de API: {e}")
 
         log_device_startup(dev)
         # Creamos un hilo para cada dispositivo
@@ -113,7 +103,7 @@ async def main(args):
         t.start()
         threads.append(t)
 
-    print(f"✅ Se han lanzado {len(threads)} hilos de monitoreo.")
+    logger.info(f"✅ Se han lanzado {len(threads)} hilos de monitoreo.")
 
     # Mantener el programa principal vivo
     try:
@@ -121,24 +111,24 @@ async def main(args):
             alive_threads = [t for t in threads if t.is_alive()]
 
             if not alive_threads:
-                print("\n🏁 Todos los hilos han finalizado su tarea. Cerrando programa...")
+                logger.info("\n🏁 Todos los hilos han finalizado su tarea. Cerrando programa...")
                 break # Salimos del bucle principal
 
             time.sleep(1) # Pausa para no saturar la CPU del MainThread
 
     except (KeyboardInterrupt, GracefulExit):
         # Solicita a la API cerrar el registro config_id con end_date
-        print("\n🛑 Deteniendo monitorización y notificando a la API...")
+        logger.info("\n🛑 Deteniendo monitorización y notificando a la API...")
 
     finally:
         # Los hilos al ser daemon=True morirán al salir de este proceso
         if args.api_tag:
             try:
                 await post_stop_reading(args.api_tag)
-                print("📝 Registro de fin de ensayo enviado a la API.")
+                logger.info("📝 Registro de fin de ensayo enviado a la API.")
             except Exception as e:
-                print(f"⚠️ No se pudo notificar el fin a la API: {e}")
-        print("👋 Ensayo finalizado.")
+                logger.error(f"⚠️ No se pudo notificar el fin a la API: {e}")
+        logger.info("👋 Ensayo finalizado.")
 
 
 if __name__ == "__main__":
@@ -146,4 +136,4 @@ if __name__ == "__main__":
         args = obtener_tus_args()
         asyncio.run(main(args))
     except Exception as e:
-            print(f"❌ Error fatal en el arranque: {e}")
+            logger.error(f"❌ Error fatal en el arranque: {e}")

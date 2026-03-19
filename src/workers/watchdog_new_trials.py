@@ -4,7 +4,11 @@ from datetime import datetime, timedelta, timezone
 import asyncio
 import httpx
 from datetime import datetime
-from src.services.api_requests import get_pending_trials, change_trial_status
+from src.services.api_requests import (
+    get_pending_trials,
+    change_trial_status,
+    get_cancelled_trials
+)
 from src.core.config import settings
 from src.models.models import (
     TrialStatus
@@ -12,25 +16,55 @@ from src.models.models import (
 
 async def stop_trial_after_delay(process, seconds, trial_id):
     """Tarea que vigila la duración del ensayo de forma independiente."""
-    await asyncio.sleep(seconds)
-    
-    if process.returncode is None:
-        print(f"[{datetime.now()}] Ending Trial: {trial_id}")
-        
-        try:
-            # Enviamos SIGTERM a todo el grupo de procesos (el signo negativo en el PID)
-            # Esto requiere que el proceso haya sido lanzado con start_new_session=True
-            os.killpg(os.getpgid(process.pid), signal.SIGTERM)
-            
-            # Damos un margen pequeño para que limpie y luego esperamos
-            await process.wait()
-            
-        except ProcessLookupError:
-            print(f"El proceso {trial_id} ya no existía.")
-        except Exception as e:
-            print(f"Error al detener proceso: {e}")
+    # await asyncio.sleep(seconds)
+    """Vigila el ensayo consultando si ha sido cancelado o si el tiempo expiró."""
+    start_time = datetime.now(timezone.utc)
+    check_interval = 20  # Segundos entre consultas a la DB
 
-        # Actualizamos el status en la API
+    was_cancelled = False
+
+    # Bucle de monitoreo activo
+    while (datetime.now(timezone.utc) - start_time).total_seconds() < seconds:
+        # 1. Verificar si el proceso terminó solo antes de tiempo
+        if process.returncode is not None:
+            break
+
+        # 2. Consultar el estado en la base de datos (o vía tu API)
+        async with httpx.AsyncClient() as client:
+            try:
+                trial = await get_cancelled_trials(client, trial_id)
+                if trial:
+                    print(f"[{datetime.now()}] Ensayo {trial_id} CANCELADO por el usuario.")
+                    was_cancelled = True
+                    break
+
+            except Exception as e:
+                print(f"Error consultando estado: {e}")
+
+        await asyncio.sleep(check_interval)
+
+    # Lógica de cierre mejorada
+    if process.returncode is None:
+        try:
+            pgid = os.getpgid(process.pid)
+            print(f"[{datetime.now()}] Enviando SIGTERM al grupo {pgid}...")
+            os.killpg(pgid, signal.SIGTERM)
+            
+            try:
+                # Esperamos hasta 5 segundos a que muera dignamente
+                await asyncio.wait_for(process.wait(), timeout=5.0)
+            except asyncio.TimeoutError:
+                print(f"[{datetime.now()}] El proceso no respondió. Enviando SIGKILL...")
+                os.killpg(pgid, signal.SIGKILL)
+                await process.wait()
+
+        except ProcessLookupError:
+            print("El proceso ya había terminado.")
+        except Exception as e:
+            print(f"Error crítico cerrando proceso: {e}")
+
+    # Actualización final de status solo si no fue cancelado externamente
+    if not was_cancelled:
         async with httpx.AsyncClient() as client:
             await change_trial_status(client, trial_id, TrialStatus.COMPLETED)
 
@@ -47,7 +81,7 @@ async def execute_new_trial(trial):
     # El comando que tenías en Shell
     #command = f"./mastropoll -a1 -r2048 -c16 192.168.2.88 -b32 --float --api-tag {name} -i45"
     command = f"mastropoll -a238 -r3000 -c38 192.168.1.139 -b32 --float --api-tag {name} -i45"
-    
+
     print(f"[{datetime.now()}] Ejecutando: {command}")
     
     try:

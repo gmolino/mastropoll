@@ -5,7 +5,7 @@ class ChannelConfig(BaseModel):
     channel: int
     item: str
     bits: int = 16
-    float_type: bool = Field(False, alias="float") # 'float' es palabra reservada en Python
+    float_type: bool = Field(False, alias="float")
     signed: bool = False
     unit: Optional[str] = None
     formula: Optional[str] = None
@@ -22,7 +22,7 @@ class RegisterGroup(BaseModel):
     count: int = 1
     channels: List[ChannelConfig]
 
-class DeviceConfig(BaseModel):
+class DataCompaign(BaseModel):
     reference: str
     gateway: str
     loop: int = 0
@@ -31,4 +31,4 @@ class DeviceConfig(BaseModel):
 
 class RootConfig(BaseModel):
     file_id: Optional[str] = None
-    devices: List[DeviceConfig]
+    devices: List[DataCompaign]
