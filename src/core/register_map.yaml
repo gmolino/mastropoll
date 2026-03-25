@@ -42,30 +42,28 @@ devices:
       item: "vA1"
       bits: 16
       signed: false
-
-# registers:
-#   0: "A0"
-#   1: "A1"
-#   2: "A2"
-#   3: "A3"
-#   4: "A4"
-
-# REGISTER_MAP = {
-#     3000: "O2",
-#     3002: "CO2",
-#     3024: "CO",
-#     3026: "NO",
-#     3028: "NOX",
-#     3030: "SO2",
-#     3032: "NO2"
-# }
-
-# REGISTER_MAP_P2 = {
-#     3096: "O2",
-#     3098: "CO2",
-#     3100: "CO",
-#     3102: "NO",
-#     3104: "NO2",
-#     3106: "NOX",
-#     3108: "SO2"
-# }
+- reference: adam6017
+  gateway: 192.168.2.125
+  loop: 10
+  registers:
+  - address: 0
+    type: 3
+    count: 7
+    channels:
+    - channel: 0
+      item: "AI0"
+      formula: (x-(65535/2))/(65535/2)*150
+    - channel: 1
+      item: "AI1"
+      formula: (x-(65535/2))/(65535/2)*150
+    - channel: 2
+      item: "AI2"
+      formula: (x-(65535/2))/(65535/2)*150
+  - address: 16
+    type: 1
+    count: 2
+    channels:
+    - channel: 0
+      item: "DO0"
+    - channel: 1
+      item: "DO1"

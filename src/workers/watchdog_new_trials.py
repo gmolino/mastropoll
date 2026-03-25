@@ -24,7 +24,7 @@ async def stop_trial_after_delay(process, seconds, trial_id):
     was_cancelled = False
 
     # Bucle de monitoreo activo
-    while (datetime.now(timezone.utc) - start_time).total_seconds() < seconds:
+    while seconds < 0 or (datetime.now(timezone.utc) - start_time).total_seconds() < seconds:
         # 1. Verificar si el proceso terminó solo antes de tiempo
         if process.returncode is not None:
             break
@@ -77,12 +77,10 @@ async def execute_new_trial(trial):
     duration_sec = trial['duration'] * 3600
     
     log_file = f"ensayo_{name}_{datetime.now().strftime('%Y%m%d_%H%M')}.log"
-    
-    # El comando que tenías en Shell
-    #command = f"./mastropoll -a1 -r2048 -c16 192.168.2.88 -b32 --float --api-tag {name} -i45"
-    command = f"mastropoll -a238 -r3000 -c38 192.168.1.139 -b32 --float --api-tag {name} -i45"
 
-    print(f"[{datetime.now()}] Ejecutando: {command}")
+    command = f"{settings.watchdog_command} --api-tag {name}"
+
+    print(f"[{datetime.now()}] Processing...: {command}")
     
     try:
         # Usamos shell=True para poder usar redirección de logs > si es necesario
@@ -111,7 +109,7 @@ async def launcher_loop():
     async with httpx.AsyncClient() as client:
         while True:
             now = datetime.now(timezone.utc) # O datetime.now() según tu config
-            print(f"[{datetime.now()}] Consultando ensayos pendientes...")
+            print(f"[{datetime.now()}] Fetching pending trials...")
             trials = await get_pending_trials(client)
             
             if trials:

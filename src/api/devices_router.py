@@ -31,7 +31,7 @@ SQLModel.metadata.create_all(engine)
 
 credentials_exception = HTTPException(
     status_code=status.HTTP_401_UNAUTHORIZED,
-    detail="No se pudo validar el token",
+    detail="Token not valid",
     headers={"WWW-Authenticate": "Bearer"},
 )
 

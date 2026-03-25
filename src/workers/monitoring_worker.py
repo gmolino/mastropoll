@@ -19,9 +19,7 @@ from src.models.schemas import (
 )
 
 from src.services.api_requests import (
-    post_args_to_api,
-    post_batch_data_to_api,
-    post_stop_reading
+    post_batch_data_to_api
 )
 from src.services.collector import (
     get_color_value,
@@ -39,13 +37,12 @@ from src.services.collector import (
 
 logger = setup_custom_logger("Monitoring")
 
-# Type 4 (Input Registers) -> Prefijo 30000
-# Type 3 (Holding Registers) -> Prefijo 40000
 MODBUS_PREFIXES = {
-    4: 30000,
-    3: 40000
+    1: 0,      # Coils (Salidas/Bits lectura-escritura)
+    2: 10000,  # Discrete Inputs (Entradas digitales solo lectura)
+    3: 40000,  # Holding Registers (Configuración)
+    4: 30000   # Input Registers (Datos analógicos/ADC)
 }
-
 
 # Semáforo para limitar, por ejemplo, a 5 peticiones simultáneas totales en el sistema
 MAX_CONCURRENT_REQUESTS = 5
@@ -89,19 +86,32 @@ def device_worker(device: DataCompaign, arg):
                     for register in device.registers:
                         base_prefix = MODBUS_PREFIXES.get(register.type, 40000)
                         # 3. Reading logic based on type (-t)
-                        if register.type == 4:
-                            # Function 04: Read Input Registers
+                        if register.type == 1:
+                            # Function 01: Read Coils (Digital Outputs/Status)
+                            result = client.read_coils(register.address, count=register.count, device_id=register.device_id)
+                        elif register.type == 2:
+                            # Function 02: Read Discrete Inputs (Digital Inputs)
+                            result = client.read_discrete_inputs(register.address, count=register.count, device_id=register.device_id)
+                        elif register.type == 4:
+                            # Function 04: Read Input Registers (Tus datos de mV actuales)
                             result = client.read_input_registers(register.address, count=register.count, device_id=register.device_id)
                         else:
-                            # Function 03: Read Holding Registers
+                            # Function 03: Read Holding Registers (Configuraciones)
                             result = client.read_holding_registers(register.address, count=register.count, device_id=register.device_id)
-
                         # 4. Error handling and Payload Decoding
                         if result.isError():
                             logger.error(f"Modbus Error: {result}")
                             return
 
-                        regs = result.registers
+
+                        # 1. Obtenemos la fuente de datos según el tipo
+                        is_bit_type = False
+                        if register.type in [1, 2]:
+                            regs = result.bits  # Lista de Booleans [True, False, ...]
+                            is_bit_type = True
+                        else:
+                            regs = result.registers  # Lista de Integers [33076, 33064, ...]
+
                         # Dentro del worker, después de una lectura exitosa:
                         timestamp = datetime.now().strftime("%H:%M:%S")
                         if regs:
@@ -112,15 +122,20 @@ def device_worker(device: DataCompaign, arg):
                             #TODO: RETURN?
 
                         batch_data = []
+
                         for channel in register.channels:
-                            start_idx = channel.channel 
-                            num_regs = channel.bits // 16
+                            start_idx = channel.channel
+
+                            if is_bit_type:
+                                num_regs = 1
+                            else:
+                                num_regs = channel.bits // 16
 
                             # Extraemos los registros que le corresponden a este canal específico
                             current_regs = regs[start_idx : start_idx + num_regs]
 
                             # Verificamos que no nos hayamos salido del array (safety check)
-                            if len(current_regs) < num_regs:
+                            if len(current_regs) < (1 if is_bit_type else num_regs):
                                 logger.error(f"⚠️ Error: Faltan registros para el canal {channel.item}")
                                 break
 
@@ -136,7 +151,10 @@ def device_worker(device: DataCompaign, arg):
                             else:
                                 addr_range = f"{start_addr}-{end_addr}"
 
-                            addr_range = f"[{channel.item}] {addr_range} ({channel.bits} bits)"
+                            if is_bit_type:
+                                addr_range = f"[{channel.item}] {addr_range} (1 bit)"
+                            else:
+                                addr_range = f"[{channel.item}] {addr_range} ({channel.bits} bits)"
 
                             # # Selección de procesamiento
                             val_raw = "UNKNOWN_TYPE"
@@ -164,7 +182,7 @@ def device_worker(device: DataCompaign, arg):
                             if val_raw in ["SENSOR_ERROR", "CONV_ERROR", "UNKNOWN_TYPE", "INVALID_BIT_LEN"]:
                                 final_val = None
                             else:
-                                final_val = round(apply_custom_formula(val_raw, channel.formula), 2)
+                                final_val = round(apply_custom_formula(val_raw, channel.formula), settings.decimals)
 
                             # 3. Guardar en CSV si se especificó el flag
                             if arg.output:
@@ -179,7 +197,7 @@ def device_worker(device: DataCompaign, arg):
                                 batch_data.append((start_addr, channel.item, final_val))
 
                         if arg.api_tag:
-                            logger.info(batch_data)
+                            logger.info(f"{batch_data}")
                             try:
                                 loop.run_until_complete(
                                     post_batch_data_to_api(arg.api_tag, batch_data)

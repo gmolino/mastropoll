@@ -9,8 +9,12 @@ venv/
 env/
 .env
 
+logs/
 tmp/
 tests/
 docker/
 .pytest_cache/
 poetry.lock
+
+*.code-workspace
+

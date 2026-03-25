@@ -31,5 +31,9 @@ class SensorSettings(BaseSettings):
         extra="ignore"
     )
 
+    watchdog_command: str = "./mastropoll -a1 -r2048 -c16 192.168.2.88 -b32 --float -i10"
+
+    decimals: int = 3
+
 # Instanciamos la configuración
 settings = SensorSettings()

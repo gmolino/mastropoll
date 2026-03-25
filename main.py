@@ -46,20 +46,20 @@ def obtener_tus_args():
     parser.add_argument('-a', '--device_id', type=int, default=1, help='Modbus Unit ID / Device ID')
     parser.add_argument('-r', '--register', type=int, default=0, help='Starting register address')
     parser.add_argument('-c', '--count', type=int, default=1, help='Number of registers to read')
-    parser.add_argument('-t', '--type', type=int, choices=[3, 4], default=4, help='Function code: 3=Holding, 4=Input')
+    parser.add_argument('-t', '--type', type=int, choices=[1, 2, 3, 4], default=4,
+                        help='Function code: 1=Coil, 2=Discrete, 3=Holding, 4=Input')
     parser.add_argument('-s', '--scale', type=float, default=1, help='Scale factor (multiplier)')
     parser.add_argument('--signed', action='store_true', help='Interpret registers as signed 16-bit')
     parser.add_argument('--float', action='store_true', help='Interpret 32-bit registers as IEEE 754 Float')
     parser.add_argument('-b', '--bits', type=int, choices=[16, 32], default=16,
-                    help='Word len: 16 (2 bytes), 32 (4 bytes)')
+                        help='Word len: 16 (2 bytes), 32 (4 bytes)')
     parser.add_argument('--swap-words', action='store_true',
                         help='Swap register order before combining (Endianness Swap)')
     parser.add_argument('-i', '--interval', type=float, default=0, help='Refresh interval in seconds (0 for single shot)')
-    parser.add_argument('-f', '--formula', type=str, help='Formula to apply, use "x" as variable. Ej: "(x-32767.5)/32767.5*150"')
-
+    parser.add_argument('-f', '--formula', type=str,
+                        help='Formula to apply, use "x" as variable. Ej: "(x-32767.5)/32767.5*150"')
     parser.add_argument('-m', '--map', type=str, nargs='+',
                         help='List of YAML files (e.g. -m file1.yaml file2.yaml)')
-
     parser.add_argument('--min', type=float, help='Minimum expected value (Yellow alert)')
     parser.add_argument('--max', type=float, help='Maximum expected value (Red alert)')
     parser.add_argument('--no-color', action='store_true', help='Disable colors')
@@ -70,9 +70,9 @@ def obtener_tus_args():
 
     args = parser.parse_args()
     if not args.map and not args.ip:
-        parser.error("Debe proporcionar una IP o un archivo --map")
+        parser.error("Please provide either an IP or a --map file.")
     if args.map and args.ip:
-        logger.error("⚠️  Advertencia: Se ha proporcionado IP y --map. La IP manual será ignorada.")
+        logger.error("⚠️ Warning: Both IP and --map provided. Manual IP will be ignored.")
     return args
 
 
@@ -103,7 +103,7 @@ async def main(args):
         t.start()
         threads.append(t)
 
-    logger.info(f"✅ Se han lanzado {len(threads)} hilos de monitoreo.")
+    logger.info(f"✅ Launched {len(threads)} monitoring threads.")
 
     # Mantener el programa principal vivo
     try:
@@ -111,24 +111,24 @@ async def main(args):
             alive_threads = [t for t in threads if t.is_alive()]
 
             if not alive_threads:
-                logger.info("\n🏁 Todos los hilos han finalizado su tarea. Cerrando programa...")
+                logger.info(f"🏁 All threads have completed their tasks. Closing program...")
                 break # Salimos del bucle principal
 
             time.sleep(1) # Pausa para no saturar la CPU del MainThread
 
     except (KeyboardInterrupt, GracefulExit):
         # Solicita a la API cerrar el registro config_id con end_date
-        logger.info("\n🛑 Deteniendo monitorización y notificando a la API...")
+        logger.info(f"🛑 Stopping monitoring and notifying API...")
 
     finally:
         # Los hilos al ser daemon=True morirán al salir de este proceso
         if args.api_tag:
             try:
                 await post_stop_reading(args.api_tag)
-                logger.info("📝 Registro de fin de ensayo enviado a la API.")
+                logger.info("📝 Test completion log sent to API.")
             except Exception as e:
-                logger.error(f"⚠️ No se pudo notificar el fin a la API: {e}")
-        logger.info("👋 Ensayo finalizado.")
+                logger.error(f"⚠️ Failed to notify API of completion: {e}")
+        logger.info(f"👋 Test completed.")
 
 
 if __name__ == "__main__":
@@ -136,4 +136,4 @@ if __name__ == "__main__":
         args = obtener_tus_args()
         asyncio.run(main(args))
     except Exception as e:
-            logger.error(f"❌ Error fatal en el arranque: {e}")
+            logger.error(f"❌ Fatal startup error: {e}")
