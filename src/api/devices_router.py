@@ -2,7 +2,6 @@ from datetime import datetime, timezone, timedelta
 from uuid import UUID
 from jose import jwt
 
-from fastapi import Body
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer
 
@@ -26,8 +25,6 @@ router = APIRouter(
 )
 
 auth_scheme = HTTPBearer()
-
-SQLModel.metadata.create_all(engine) 
 
 credentials_exception = HTTPException(
     status_code=status.HTTP_401_UNAUTHORIZED,
@@ -171,6 +168,12 @@ async def receive_config(payload: dict, token: str = Depends(auth_scheme)):
     except Exception as e:
         print(f"Insert Device Error: {e}")
         return {"status": "error", "detail": str(e)}
+
+@router.post("/add_mapping/{node_source}")
+async def add_mapping(node_source: str, payload: dict, token: str = Depends(auth_scheme)):
+    return {
+        "status": "success"
+    }
 
 
 @router.post("/data/{node_source}")

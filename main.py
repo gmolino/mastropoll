@@ -11,7 +11,8 @@ from src.core.logger import (
 
 from src.services.api_requests import (
     post_args_to_api,
-    post_stop_reading
+    post_stop_reading,
+    send_mapping_to_api
 )
 
 from src.workers.monitoring_worker import device_worker
@@ -93,6 +94,8 @@ async def main(args):
         if args.api_tag:
             try:
                 await post_args_to_api(dev, args)
+                await send_mapping_to_api(dev)
+
             except Exception as e:
                 logger.error(f"❌ Error crítico de API: {e}")
 

@@ -27,8 +27,6 @@ router = APIRouter(
 
 auth_scheme = HTTPBearer()
 
-SQLModel.metadata.create_all(engine) 
-
 # --- Endpoints ---
 
 # NO esta securizado porque viene de grafana

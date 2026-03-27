@@ -4,6 +4,7 @@ import struct
 import yaml
 import datetime
 from typing import List
+from pathlib import Path
 
 from pydantic import ValidationError
 from src.models.schemas import (
@@ -37,12 +38,10 @@ def load_yaml_map(filepaths: list[str]) -> List[DataCompaign]:
                 # Validamos el archivo completo
                 config_obj = RootConfig.model_validate(raw_data)
 
-                # El 'file_id' del contenedor (Root)
-                f_id = config_obj.file_id or filepath
-
                 for dev in config_obj.devices:
                     # Inyectamos el ID del archivo en el dispositivo
-                    dev.source_file_id = f_id
+                    dev.file_id = config_obj.file_id
+                    dev.file_name = Path(filepath).stem
                     all_devices.append(dev)
 
         except ValidationError as e:
@@ -100,8 +99,7 @@ def args_device_constructor(args_mapping: dict) -> RootConfig:
         reference=f"DEV_{args_mapping['ip']}",
         gateway=args_mapping['ip'],
         registers=[register_group],
-        loop=args_mapping['interval'],
-        source_file_id="DIRECT_CLI" # Marcamos que viene de la terminal
+        loop=args_mapping['interval']
     )
     # root_config = RootConfig(
     #     file_id="cli-single-shot",
@@ -205,7 +203,7 @@ def log_device_startup(device: DataCompaign):
     print(f"{CYAN}Device:{RESET}     {BOLD}{device.reference}{RESET}")
     print(f"{CYAN}Gateway:{RESET}    {YELLOW}{device.gateway}{RESET}")
     print(f"{CYAN}Loop Int:{RESET}   {device.loop}s")
-    print(f"{CYAN}Source:{RESET}     {device.source_file_id}")
+    # print(f"{CYAN}Source:{RESET}     {device.source_file_id}")
     print(f"{BLUE}{'-'*60}{RESET}")
 
     for i, group in enumerate(device.registers):

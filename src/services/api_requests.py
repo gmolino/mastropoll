@@ -2,6 +2,7 @@ import math
 from datetime import datetime, timezone
 import requests
 import httpx
+from typing import List
 from uuid import UUID
 
 from src.core.logger import setup_custom_logger
@@ -9,7 +10,8 @@ from src.services.auth import AuthClient
 from src.core.config import settings
 
 from src.models.models import (
-    TrialStatus
+    TrialStatus,
+    DataCompaign
     )
 
 logger = setup_custom_logger("APIRequest")
@@ -162,3 +164,29 @@ async def change_trial_status(client: httpx.AsyncClient, trial_id: UUID, status:
             logger.info(f"ID {trial_id} actualizado status en la API.")
     except Exception as e:
         logger.error(f"Error crítico: No se pudo marcar el ensayo como iniciado: {e}")
+
+
+async def send_mapping_to_api(campaign: DataCompaign):
+
+    headers = await auth_client.get_auth_header()
+    if not headers:
+        return
+
+    payload = campaign.model_dump()
+
+    try:
+        response = requests.post(
+            f"{settings.api_url}/add_mapping/{settings.node_source}",
+            json=payload,
+            headers=headers,
+            timeout=5
+        )
+
+        # 3. Verificamos respuesta
+        response.raise_for_status()
+        logger.info(f"Successfully sent /add_mapping/! Status: {response.status_code}")
+        return response.json()
+
+    except requests.exceptions.RequestException as e:
+        logger.error(f"Failed to notify API /add_mapping/: {e}")
+        return None

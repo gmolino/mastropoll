@@ -27,7 +27,8 @@ class DataCompaign(BaseModel):
     gateway: str
     loop: int = 0
     registers: List[RegisterGroup]
-    source_file_id: Optional[str] = "N/A"
+    file_id: Optional[str] = None
+    file_name: Optional[str] = "N/A"
 
 class RootConfig(BaseModel):
     file_id: Optional[str] = None

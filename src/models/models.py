@@ -1,28 +1,10 @@
 from datetime import datetime, timezone
 from enum import Enum
 from uuid import UUID, uuid4
-from typing import Optional
+from typing import Optional, List
 from sqlmodel import Field, SQLModel, Relationship, Column, DateTime
 
 from src.core.config import settings
-
-# ip: str = Field(alias="gateway", default="")
-# Configuración de Modbus (Campos que definimos en el argparse)
-# device_id: int = Field(default=1)
-# modbus_register: int = Field(alias="register", description="Dirección del registro Modbus", default=0)
-# count: int = Field(default=1)
-# type: int = Field(default=4)
-# scale: float = Field(default=1.0)
-# signed: bool = Field(default=False)
-# float_mode: bool = Field(default=False) # Evitamos usar 'float' como nombre de variable
-# bits: int = Field(default=16)
-# swap_words: bool = Field(default=False)
-# interval: float = Field(default=0.0)
-
-# Parámetros opcionales (admiten null en la DB)
-# formula: Optional[str] = None
-# min_val: Optional[float] = Field(default=None, alias="min")
-# max_val: Optional[float] = Field(default=None, alias="max")
 
 
 class TrialStatus(str, Enum):
@@ -85,7 +67,7 @@ class SensorReadingBase(SQLModel):
     register_address: int = Field(primary_key=True)
     label: Optional[str] = None
     value: Optional[float] = None
-    
+
 
 class SensorReading(SensorReadingBase, table=True):
     __tablename__ = settings.data_table
@@ -118,3 +100,70 @@ class ScheduleTrials(ScheduleTrialsBase, SQLModel, table=True):
         default_factory=uuid4,
         primary_key=True
     )
+
+
+# Esquemas de files, devices y canales
+
+# 1. NIVEL SUPERIOR: Archivo / Grupo
+class FilesBase(SQLModel):
+    file_name: str
+
+class Files(FilesBase, SQLModel, table=True):
+    __tablename__ = "files"
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+
+    # Relaciones
+    devices: List["Devices"] = Relationship(back_populates="file")
+
+
+# 2. SEGUNDO NIVEL: Dispositivos (Moxa, ADAM, etc.)
+class DevicesBase(SQLModel):
+    reference: str
+    gateway: str  # IP del dispositivo
+    loop: int = Field(default=1)
+
+class Devices(DevicesBase, SQLModel, table=True):
+    __tablename__ = "devices"
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+
+    # Claves Foráneas y Relaciones
+    file_id: UUID = Field(foreign_key="files.id")
+    file: Optional[Files] = Relationship(back_populates="devices")
+    registers: List["Registers"] = Relationship(back_populates="device")
+
+
+# 3. TERCER NIVEL: Bloques de Registros Modbus
+class RegistersBase(SQLModel):
+    address: int  # Dirección base (ej. 2048)
+    type: int = Field(default=4)
+    count: int = Field(default=1)
+
+class Registers(RegistersBase, SQLModel, table=True):
+    __tablename__ = "registers"
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+
+    # Claves Foráneas y Relaciones
+    device_id: UUID = Field(foreign_key="devices.id")
+    device: Optional[Devices] = Relationship(back_populates="registers")
+    channels: List["Channels"] = Relationship(back_populates="register")
+
+
+# 4. CUARTO NIVEL: Canales individuales (dentro del bloque)
+class ChannelsBase(SQLModel):
+    channel: int  # Offset (ej. 0, 2, 4)
+    item: str     # Nombre (ej. "ch0")
+    bits: int = Field(default=16)
+    signed: bool = Field(default=False)
+    scale: float = Field(default=1.0)
+    unit: Optional[str] = Field(default=None)
+    formula: Optional[str] = Field(default=None)
+    min_val: Optional[float] = None
+    max_val: Optional[float] = None
+
+class Channels(ChannelsBase, SQLModel, table=True):
+    __tablename__ = "channels"
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+
+    # Claves Foráneas y Relaciones
+    register_id: UUID = Field(foreign_key="registers.id")
+    register: Optional[Registers] = Relationship(back_populates="channels")
