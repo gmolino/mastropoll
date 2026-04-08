@@ -13,8 +13,16 @@ from src.api.schemas import (
 )
 from src.models.models import (
     DataCompaign,
-    SensorReading
+    SensorReading,
+    Devices,
+    Registers,
+    Channels,
+    Files
     )
+
+from src.core.logger import (
+    setup_custom_logger
+)
 
 from fastapi import APIRouter
 
@@ -24,6 +32,7 @@ router = APIRouter(
     tags=["Devices"]
 )
 
+logger = setup_custom_logger("API_Server")
 auth_scheme = HTTPBearer()
 
 credentials_exception = HTTPException(
@@ -92,6 +101,76 @@ def get_or_create_config(payload: dict):
         return db_config
 
 
+def insert_mapping(payload: dict):
+    with Session(engine) as session:
+        try:
+            current_checksum = payload.get('checksum')
+
+            # VALIDACIÓN CRÍTICA: Si file_checksum es None, return
+            if current_checksum is None:
+                return
+
+            # 2. Buscar o crear Archivo
+            statement = select(Files).where(Files.checksum == current_checksum)
+            existing_file = session.exec(statement).first()
+            if existing_file:
+                return existing_file
+
+            file_obj = Files(
+                file_name=payload.get('file_name'),
+                checksum=current_checksum
+            )
+            session.add(file_obj)
+            session.commit()
+            session.flush()
+
+            for device in payload.get('devices'):
+                # 3. Dispositivo
+                device_obj = Devices(
+                    reference=device['reference'],
+                    gateway=device['gateway'],
+                    loop=device['loop'],
+                    file_id=file_obj.id
+                )
+                session.add(device_obj)
+                session.flush()
+
+                # 4. Registros y Canales
+                for reg_device in device.get('registers', []):
+                    register_obj = Registers(
+                        address=reg_device['address'],
+                        type=reg_device['type'],
+                        count=reg_device['count'],
+                        device_id=device_obj.id
+                    )
+                    session.add(register_obj)
+                    session.flush()
+
+                    for channel in reg_device.get('channels', []):
+                        # Mapeo cuidadoso de nombres (JSON 'min' -> Modelo 'min_val')
+                        channel_obj = Channels(
+                            channel=channel['channel'],
+                            item=channel['item'],
+                            bits=channel.get('bits', 16),
+                            signed=channel.get('signed', False),
+                            scale=channel.get('scale', 1.0),
+                            unit=channel.get('unit'),
+                            formula=channel.get('formula'),
+                            min_val=channel.get('min'), # Ajuste aquí
+                            max_val=channel.get('max'), # Ajuste aquí
+                            register_id=register_obj.id
+                        )
+                        session.add(channel_obj)
+
+                session.commit()
+                logger.info(f"Device '{device['reference']}' inserted success")
+
+        except Exception as e:
+            session.rollback()
+            logger.error("Fallo crítico en la inserción de configuración", exc_info=True)
+            raise
+
+
 def insert_batch_readings(payload: dict, config_id: UUID):
     """
     Inserta un lote de lecturas vinculadas a una configuración específica.
@@ -156,6 +235,9 @@ def login_for_access_token(node_source: str, secret: str):
 
 @router.post("/config")
 async def receive_config(payload: dict, token: str = Depends(auth_scheme)):
+    #Inserta mapping en base de datos
+    insert_mapping(payload['modbus_config'])
+
     try:
         new_config = get_or_create_config(payload)
         # Crear sesión DeviceSessionManager
@@ -168,12 +250,6 @@ async def receive_config(payload: dict, token: str = Depends(auth_scheme)):
     except Exception as e:
         print(f"Insert Device Error: {e}")
         return {"status": "error", "detail": str(e)}
-
-@router.post("/add_mapping/{node_source}")
-async def add_mapping(node_source: str, payload: dict, token: str = Depends(auth_scheme)):
-    return {
-        "status": "success"
-    }
 
 
 @router.post("/data/{node_source}")

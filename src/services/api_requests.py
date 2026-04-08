@@ -24,11 +24,13 @@ def sanitize_value(val):
     return val
 
 
-async def post_args_to_api(dev, args):
+async def post_args_to_api(campaign: DataCompaign, args):
 
     headers = await auth_client.get_auth_header()
     if not headers:
         return
+
+    campaign_obj = campaign.model_dump()
 
     # 1. Convertir los argumentos a diccionario
     config_dict = vars(args)
@@ -38,7 +40,7 @@ async def post_args_to_api(dev, args):
         "start_time": datetime.now(timezone.utc).isoformat(),
         "end_time": None,
         "node_source": settings.node_source,
-        "modbus_config": dev.dict(),
+        "modbus_config": campaign_obj,
         "api_tag": config_dict['api_tag'],
         "status": "running"
     }
@@ -52,7 +54,7 @@ async def post_args_to_api(dev, args):
         response.raise_for_status()
         logger.info(f"Successfully sent trial data to the API")
     except Exception as e:
-        logger.error(f"Error al informar a la API: {e}")
+        logger.error(f"Failed to notify API: {e}")
 
 
 async def post_batch_data_to_api(api_tag, batch_data):
@@ -164,29 +166,3 @@ async def change_trial_status(client: httpx.AsyncClient, trial_id: UUID, status:
             logger.info(f"ID {trial_id} actualizado status en la API.")
     except Exception as e:
         logger.error(f"Error crítico: No se pudo marcar el ensayo como iniciado: {e}")
-
-
-async def send_mapping_to_api(campaign: DataCompaign):
-
-    headers = await auth_client.get_auth_header()
-    if not headers:
-        return
-
-    payload = campaign.model_dump()
-
-    try:
-        response = requests.post(
-            f"{settings.api_url}/add_mapping/{settings.node_source}",
-            json=payload,
-            headers=headers,
-            timeout=5
-        )
-
-        # 3. Verificamos respuesta
-        response.raise_for_status()
-        logger.info(f"Successfully sent /add_mapping/! Status: {response.status_code}")
-        return response.json()
-
-    except requests.exceptions.RequestException as e:
-        logger.error(f"Failed to notify API /add_mapping/: {e}")
-        return None

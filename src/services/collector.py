@@ -1,3 +1,4 @@
+import hashlib
 import csv
 import os
 import struct
@@ -29,25 +30,42 @@ logger = setup_custom_logger("Collector")
 
 MODBUS_32BIT_MAX = 0x7FFFFFFF  # 2,147,483,647
 
+
+def get_file_checksum(file_path):
+    sha256_hash = hashlib.sha256()
+    try:
+        with open(file_path, "rb") as f:
+            # Leer en bloques de 4096 bytes
+            for byte_block in iter(lambda: f.read(4096), b""):
+                sha256_hash.update(byte_block)
+        return sha256_hash.hexdigest()
+    except FileNotFoundError:
+        logger.error(f"Archivo no encontrado para checksum: {file_path}")
+        return None
+
+
 def load_yaml_map(filepaths: list[str]) -> List[DataCompaign]:
     all_devices = []
     for filepath in filepaths:
         try:
             with open(filepath, 'r') as f:
                 raw_data = yaml.safe_load(f)
+
                 # Validamos el archivo completo
                 config_obj = RootConfig.model_validate(raw_data)
 
-                for dev in config_obj.devices:
-                    # Inyectamos el ID del archivo en el dispositivo
-                    dev.file_id = config_obj.file_id
-                    dev.file_name = Path(filepath).stem
-                    all_devices.append(dev)
+                # Obtiene el checksum
+                current_checksum = get_file_checksum(filepath)
+
+                config_obj.checksum = current_checksum
+                config_obj.file_name = Path(filepath).stem
+                all_devices.append(config_obj)
 
         except ValidationError as e:
                 logger.error(f"❌ Error de validación en {filepath}:\n{e.json()}")
         except Exception as e:
             logger.error(f"❌ Error al leer el fichero {filepath}: {e}")
+
     return all_devices
 
 
@@ -101,11 +119,11 @@ def args_device_constructor(args_mapping: dict) -> RootConfig:
         registers=[register_group],
         loop=args_mapping['interval']
     )
-    # root_config = RootConfig(
-    #     file_id="cli-single-shot",
-    #     devices=[device]
-    # )
-    return [device]
+    root_config = RootConfig(
+        file_id="cli-single-shot",
+        devices=[device]
+    )
+    return [root_config]
 
 
 def get_color_value(val, v_min, v_max, no_color):
@@ -148,7 +166,7 @@ def apply_custom_formula(x, formula_str):
 
 def combine_32bit(reg1, reg2, scale, is_signed):
     combined_raw = (reg1 << 16) | reg2
-    
+
     # Check for Sensor Error / Out of Range before scaling
     if combined_raw == MODBUS_32BIT_MAX:
         return "SENSOR_ERROR"
@@ -157,7 +175,7 @@ def combine_32bit(reg1, reg2, scale, is_signed):
     if is_signed:
         if combined >= 0x80000000:
             combined -= 0x100000000
-            
+
     return combined * scale
 
 

@@ -11,8 +11,7 @@ from src.core.logger import (
 
 from src.services.api_requests import (
     post_args_to_api,
-    post_stop_reading,
-    send_mapping_to_api
+    post_stop_reading
 )
 
 from src.workers.monitoring_worker import device_worker
@@ -79,6 +78,7 @@ def obtener_tus_args():
 
 async def main(args):
     mapping = []
+    threads = []
 
     #1 Construye objetos pydantic si hay ficheros yaml o de los args.
     if args.map:
@@ -88,23 +88,24 @@ async def main(args):
         args_mapping = vars(args)
         mapping = args_device_constructor(args_mapping)
 
-    threads = []
+    for root_config in mapping:
 
-    for dev in mapping:
+        # Se envía mapping a la API si api_tag
         if args.api_tag:
             try:
-                await post_args_to_api(dev, args)
-                await send_mapping_to_api(dev)
-
+                await post_args_to_api(root_config, args)
             except Exception as e:
                 logger.error(f"❌ Error crítico de API: {e}")
 
-        log_device_startup(dev)
-        # Creamos un hilo para cada dispositivo
-        # daemon=True permite que los hilos mueran si el programa principal se cierra (Ctrl+C)
-        t = threading.Thread(target=device_worker, args=(dev, args,), name=dev.reference, daemon=True)
-        t.start()
-        threads.append(t)
+        for data_compaign in root_config.devices:
+            log_device_startup(data_compaign)
+
+            # Creamos un hilo para cada dispositivo
+            # daemon=True permite que los hilos mueran si el programa principal se cierra (Ctrl+C)
+            t = threading.Thread(
+                target=device_worker, args=(data_compaign, args,), name=data_compaign.reference, daemon=True)
+            t.start()
+            threads.append(t)
 
     logger.info(f"✅ Launched {len(threads)} monitoring threads.")
 

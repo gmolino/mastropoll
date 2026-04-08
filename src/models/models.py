@@ -107,6 +107,7 @@ class ScheduleTrials(ScheduleTrialsBase, SQLModel, table=True):
 # 1. NIVEL SUPERIOR: Archivo / Grupo
 class FilesBase(SQLModel):
     file_name: str
+    checksum: str = Field(index=True, unique=True)
 
 class Files(FilesBase, SQLModel, table=True):
     __tablename__ = "files"
