@@ -140,14 +140,14 @@ def get_color_value(val, v_min, v_max, no_color):
     return f"{color}{val:.2f}{RESET}"
 
 
-def write_to_csv(filename, data_row):
+def write_to_csv(filename, data_row, csv_columns):
     """Escribe una fila en el archivo CSV. Crea la cabecera si el archivo es nuevo."""
     file_exists = os.path.isfile(filename)
     with open(filename, mode='a', newline='') as f:
         writer = csv.writer(f)
         # Si el archivo es nuevo, escribimos una cabecera
         if not file_exists:
-            writer.writerow(['Time', 'IP', 'Address_Range', 'Raw_Hex', 'Value'])
+            writer.writerow(csv_columns)
         writer.writerow(data_row)
 
 

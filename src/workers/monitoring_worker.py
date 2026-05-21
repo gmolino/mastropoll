@@ -35,6 +35,7 @@ from src.services.collector import (
     BOLD
 )
 
+csv_columns = ['Time', 'IP', 'Address_Range', 'Raw_Hex', 'Value']
 logger = setup_custom_logger("Monitoring")
 
 MODBUS_PREFIXES = {
@@ -187,7 +188,7 @@ def device_worker(device: DataCompaign, arg):
                             # 3. Guardar en CSV si se especificó el flag
                             if arg.output:
                                 timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-                                write_to_csv(arg.output, [timestamp, device.gateway, addr_range, raw_str, final_val])
+                                write_to_csv(arg.output, [timestamp, device.gateway, addr_range, raw_str, final_val], csv_columns)
 
                             status = get_color_value(final_val, channel.min, channel.max, channel.no_color)
                             print(f"{addr_range:<10} | {raw_str:<10} | {status}")
