@@ -16,11 +16,17 @@ from src.models.serial_schema import (
     get_register_by_channel
 )
 
+from src.services.api_requests import (
+    post_batch_data_to_api,
+    post_args_to_api
+)
+
+
 # --- Función para iniciar la recolección de datos ---
 
 csv_columns = ['Time', 'Reference', 'Item', 'Value']
 
-def start_sensor_data_acquisition(uart_port: str, devices: List[DeviceModel], args):
+async def start_sensor_data_acquisition(uart_port: str, devices: List[DeviceModel], args):
     """
     Abre el puerto serie común y comienza a recolectar/procesar las tramas
     utilizando el mapa de sensores provisto.
@@ -46,8 +52,8 @@ def start_sensor_data_acquisition(uart_port: str, devices: List[DeviceModel], ar
                 if ser.in_waiting > 0:
                     raw_data = ser.read_until(b'\n') 
                     if raw_data:
-                        procesar_trama(raw_data, devices, args)
-                
+                        await procesar_trama(raw_data, devices, args)
+
                 time.sleep(0.1)
 
     except serial.SerialException as e:
@@ -56,7 +62,7 @@ def start_sensor_data_acquisition(uart_port: str, devices: List[DeviceModel], ar
         print("\n[*] Deteniendo la recolección de datos por el usuario.")
 
 
-def procesar_trama(frame: bytes, devices: List[DeviceModel], args):
+async def procesar_trama(frame: bytes, devices: List[DeviceModel], args):
     """
     Bytes crudos utilizando la metadata de los registros
     """
@@ -113,12 +119,10 @@ def procesar_trama(frame: bytes, devices: List[DeviceModel], args):
 
         if args.api_tag:
             print(f"{batch_data}")
-        #     try:
-        #         loop.run_until_complete(
-        #             post_batch_data_to_api(arg.api_tag, batch_data)
-        #         )
-        #     except Exception as e:
-        #         logger.error(f"❌ Error crítico de API: {e}")
+            try:
+                await post_batch_data_to_api(args.api_tag, batch_data)
+            except Exception as e:
+                print(f"❌ Error crítico de API: {e}")
 
 
 def obtener_tus_args():
@@ -147,6 +151,13 @@ async def main(args):
         # 2. Extraer los dos parámetros requeridos
         port: str = config.uartport
         devices: List[DeviceModel] = config.devices
+
+        for root_config in devices:
+            if args.api_tag:
+                try:
+                    await post_args_to_api(root_config, args)
+                except Exception as e:
+                    print(f"❌ Error crítico de API: {e}")
 
         # 3. Lanzar la función de lectura continua
         start_sensor_data_acquisition(uart_port=port, devices=devices, args=args)
