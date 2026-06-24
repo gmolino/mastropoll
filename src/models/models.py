@@ -65,7 +65,7 @@ class SensorReadingBase(SQLModel):
 
     # Datos de la red de sensores
     register_address: int = Field(primary_key=True)
-    label: Optional[str] = None
+    label: str = Field(primary_key=True)
     value: Optional[float] = None
 
 
