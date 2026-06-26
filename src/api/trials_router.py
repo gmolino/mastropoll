@@ -73,7 +73,9 @@ async def pending_trials(node_source, token: str = Depends(auth_scheme)):
 
     with Session(engine) as session:
         statement = select(ScheduleTrials).where(
-            ScheduleTrials.status==TrialStatus.PENDING)
+            ScheduleTrials.status==TrialStatus.PENDING,
+            ScheduleTrials.node_source == node_source
+        )
         results = session.exec(statement)
         configs = results.all()
         return configs
@@ -85,6 +87,7 @@ async def pending_trials(node_source, trial_id:UUID, token: str = Depends(auth_s
     with Session(engine) as session:
         statement = select(ScheduleTrials).where(
             ScheduleTrials.id == trial_id,
+            ScheduleTrials.node_source == node_source,
             ScheduleTrials.status==TrialStatus.CANCELLED)
         results = session.exec(statement)
         configs = results.first()
