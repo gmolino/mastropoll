@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from enum import Enum
 from uuid import UUID, uuid4
-from typing import Optional, List
+from typing import Optional, List, Dict, Type
 from sqlmodel import Field, SQLModel, Relationship, Column, DateTime
 
 from src.core.config import settings
@@ -27,6 +27,7 @@ class DataCompaignBase(SQLModel):
     node_source: str = Field(index=True)
     api_tag: str
     status: str = Field(default="running")
+    data_table: str = Field(default="sensor_reading")
 
     class Config:
         populate_by_name = True
@@ -43,36 +44,10 @@ class DataCompaign(DataCompaignBase, SQLModel, table=True):
     )
 
     # Relación con las lecturas
-    readings: list["SensorReading"] = Relationship(
-        back_populates="config",
-        sa_relationship_kwargs={"cascade": "all, delete-orphan"}
-    )
-
-class SensorReadingBase(SQLModel):
-
-    time: datetime = Field(
-        sa_column=Column(DateTime(timezone=True), primary_key=True),
-        default_factory=lambda: datetime.now(timezone.utc)
-    )
-
-    # Relación con la configuración activa
-    config_id: UUID = Field(
-        foreign_key="device_configs.id",
-        ondelete="CASCADE",  # <--- Esto le indica a la DB borrado en cascada
-        primary_key=True,
-        index=True
-    )
-
-    # Datos de la red de sensores
-    register_address: int = Field(primary_key=True)
-    label: str = Field(primary_key=True)
-    value: Optional[float] = None
-
-
-class SensorReading(SensorReadingBase, table=True):
-    __tablename__ = settings.data_table
-
-    config: DataCompaign = Relationship(back_populates="readings")
+    # readings: list["SensorReading"] = Relationship(
+    #     back_populates="config",
+    #     sa_relationship_kwargs={"cascade": "all, delete-orphan"}
+    # )
 
 
 class ScheduleTrialsBase(SQLModel):
@@ -168,3 +143,41 @@ class Channels(ChannelsBase, SQLModel, table=True):
     # Claves Foráneas y Relaciones
     register_id: UUID = Field(foreign_key="registers.id")
     register: Optional[Registers] = Relationship(back_populates="channels")
+
+
+# Diccionario global para cachear los modelos creados al vuelo
+_reading_models_cache: Dict[str, Type[SQLModel]] = {}
+
+def get_sensor_reading_model(table_name: str) -> Type[SQLModel]:
+    """Genera o recupera dinámicamente el modelo mapeado a la tabla indicada."""
+
+    if table_name in _reading_models_cache:
+        return _reading_models_cache[table_name]
+
+    # 💡 La clave: Definimos todo el modelo AQUÍ dentro de forma independiente.
+    # Al declararse en cada llamada, 'Column(...)' genera una instancia NUEVA
+    # específica para esta tabla, evitando el conflicto de reasignación.
+    class SensorReading(SQLModel, table=True):
+        __tablename__ = table_name
+
+        time: datetime = Field(
+            sa_column=Column(DateTime(timezone=True), primary_key=True),
+            default_factory=lambda: datetime.now(timezone.utc)
+        )
+
+        config_id: UUID = Field(
+            foreign_key="device_configs.id",
+            ondelete="CASCADE",
+            primary_key=True,
+            index=True
+        )
+
+        register_address: int = Field(primary_key=True)
+        label: str = Field(primary_key=True)
+        value: Optional[float] = None
+
+        config: "DataCompaign" = Relationship()
+
+    # Guardamos en caché la nueva estructura de la tabla y la devolvemos
+    _reading_models_cache[table_name] = SensorReading
+    return SensorReading

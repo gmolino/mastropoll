@@ -13,11 +13,11 @@ from src.api.schemas import (
 )
 from src.models.models import (
     DataCompaign,
-    SensorReading,
     Devices,
     Registers,
     Channels,
-    Files
+    Files,
+    get_sensor_reading_model
     )
 
 from src.core.logger import (
@@ -73,7 +73,8 @@ def get_or_create_config(payload: dict):
         # 2. BUSCAR si ya existe
         statement = select(DataCompaign).where(
             DataCompaign.node_source == full_data["node_source"],
-            DataCompaign.api_tag == full_data["api_tag"]
+            DataCompaign.api_tag == full_data["api_tag"],
+            DataCompaign.data_table == full_data["data_table"]
         )
         existing_config = session.exec(statement).first()
 
@@ -171,7 +172,7 @@ def insert_mapping(payload: dict):
             raise
 
 
-def insert_batch_readings(payload: dict, config_id: UUID):
+def insert_batch_readings(payload: dict, config_id: UUID, model):
     """
     Inserta un lote de lecturas vinculadas a una configuración específica.
     """
@@ -183,7 +184,7 @@ def insert_batch_readings(payload: dict, config_id: UUID):
     readings_to_insert = []
 
     for address, label, val in payload["batch_data"]:
-        reading = SensorReading(
+        reading = model(
             time=read_time,
             config_id=config_id,
             register_address=address,
@@ -194,19 +195,26 @@ def insert_batch_readings(payload: dict, config_id: UUID):
 
     # 3. Inserción masiva
     with Session(engine) as session:
+
+        # 💡 LA LÍNEA CLAVE:
+        # Ejecuta un "CREATE TABLE IF NOT EXISTS" en PostgreSQL para este modelo.
+        # Gracias a 'checkfirst=True', si la tabla ya existe, no hace nada (cero penalización).
+        model.__table__.create(bind=engine, checkfirst=True)
+
         session.add_all(readings_to_insert)
         session.commit()
         return len(readings_to_insert)
 
 
-def finalize_device_config(node_source: str, api_tag: str):
+def finalize_device_config(node_source: str, api_tag: str, data_table):
     """
     Busca la configuración activa y le asigna el end_time actual.
     """
     with Session(engine) as session:
         statement = select(DataCompaign).where(
             DataCompaign.node_source == node_source,
-            DataCompaign.api_tag == api_tag
+            DataCompaign.api_tag == api_tag,
+            DataCompaign.data_table == data_table
         )
         db_config = session.exec(statement).first()
 
@@ -244,7 +252,8 @@ async def receive_config(payload: dict, token: str = Depends(auth_scheme)):
         session_state.add_or_update_session(
             node_source=new_config.node_source,
             api_tag=new_config.api_tag,
-            config_id=new_config.id
+            config_id=new_config.id,
+            data_table=payload.get('data_table')
         )
         return {"status": "success", "id": new_config.id}
     except Exception as e:
@@ -254,10 +263,17 @@ async def receive_config(payload: dict, token: str = Depends(auth_scheme)):
 
 @router.post("/data/{node_source}")
 async def receive_data(node_source: str, payload: dict, token: str = Depends(auth_scheme)):
+    data_table = payload.get('data_table')
+    if not data_table:
+        raise HTTPException(status_code=400, detail="El payload debe incluir 'data_table'")
+
+    SensorReadingModel = get_sensor_reading_model(data_table)
+
     # Verificamos cuántos registros se insertaron
     config_id = session_state.get_config_id(
         node_source=node_source,
-        api_tag=payload['api_tag']
+        api_tag=payload['api_tag'],
+        data_table=data_table
     )
     if config_id is None:
         recovered_config = get_config(payload)
@@ -269,7 +285,8 @@ async def receive_data(node_source: str, payload: dict, token: str = Depends(aut
         )
         config_id = recovered_config.id
 
-    count = insert_batch_readings(payload, config_id)
+    count = insert_batch_readings(payload, config_id, model=SensorReadingModel)
+
     return {
         "status": "success",
         "inserted": count,
@@ -280,8 +297,10 @@ async def receive_data(node_source: str, payload: dict, token: str = Depends(aut
 @router.post("/stop_reading/{node_source}")
 def stop_reading(node_source, payload: dict, token: str = Depends(auth_scheme)):
     api_tag = payload["api_tag"]
+    data_table = payload["data_table"]
+
     # 1. Actualizar Base de Datos (Persistencia)
-    closed_config = finalize_device_config(node_source, api_tag)
+    closed_config = finalize_device_config(node_source, api_tag, data_table)
 
     if closed_config:
         # 2. Limpiar Memoria (Caché en tiempo de ejecución)

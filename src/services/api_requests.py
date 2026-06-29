@@ -42,7 +42,8 @@ async def post_args_to_api(campaign: DataCompaign, args):
         "node_source": settings.node_source,
         "modbus_config": campaign_obj,
         "api_tag": config_dict['api_tag'],
-        "status": "running"
+        "status": "running",
+        "data_table": settings.data_table
     }
     try:
         response = requests.post(
@@ -69,6 +70,7 @@ async def post_batch_data_to_api(api_tag, batch_data):
         "node_source": settings.node_source,
         "batch_data": batch_data_sanitized,
         "api_tag": api_tag,
+        "data_table": settings.data_table,
         "status": "running"
     }
     try:
@@ -91,7 +93,8 @@ async def post_stop_reading(api_tag):
         return
 
     payload = {
-        "api_tag": api_tag
+        "api_tag": api_tag,
+        "data_table": settings.data_table,
     }
     try:
         response = requests.post(

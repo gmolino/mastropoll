@@ -21,32 +21,33 @@ class DeviceSessionManager(BaseModel):
     node_source: str
     api_tag: str
     config_id: UUID
+    data_table: str
 
 
 class GlobalSessionState(BaseModel):
     active_sessions: List[DeviceSessionManager] = []
 
-    def get_config_id(self, node_source: str, api_tag: str) -> Optional[UUID]:
+    def get_config_id(self, node_source: str, api_tag: str, data_table: str) -> Optional[UUID]:
         """
         Busca el config_id basándose en el dispositivo y el tag.
         Retorna el UUID si existe coincidencia exacta, de lo contrario None.
         """
         # Buscamos el primer objeto que coincida con ambos criterios
         session = next(
-            (s for s in self.active_sessions if s.node_source == node_source and s.api_tag == api_tag),
+            (s for s in self.active_sessions if s.node_source == node_source and s.api_tag == api_tag and s.data_table == data_table),
             None
         )
 
         return session.config_id if session else None
 
-    def add_or_update_session(self, node_source: str, api_tag: str, config_id: UUID):
+    def add_or_update_session(self, node_source: str, api_tag: str, config_id: UUID, data_table: str):
         """
         Busca si ya existe una sesión para ese source + tag.
         Si existe, actualiza el UUID. Si no, añade una nueva.
         """
         # Intentamos encontrar una sesión existente
         existing_session = next(
-            (s for s in self.active_sessions if s.node_source == node_source and s.api_tag == api_tag),
+            (s for s in self.active_sessions if s.node_source == node_source and s.api_tag == api_tag and s.data_table == data_table),
             None
         )
 
@@ -58,7 +59,8 @@ class GlobalSessionState(BaseModel):
             new_session = DeviceSessionManager(
                 node_source=node_source,
                 api_tag=api_tag,
-                config_id=config_id
+                config_id=config_id,
+                data_table=data_table
             )
             self.active_sessions.append(new_session)
 
@@ -97,6 +99,7 @@ class DeviceConfigClass(BaseModel):
     # Campos de red y etiquetado
     api_tag: Optional[str] = Field(default="default_node")
     ip: str = Field(..., description="Dirección IP del dispositivo")
+    data_table: str = Field(..., description="Tabla de datos")
 
     class Config:
         populate_by_name = True # Permite usar 'float' en el JSON aunque el atributo sea 'float_mode'

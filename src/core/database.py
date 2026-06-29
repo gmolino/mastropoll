@@ -2,7 +2,6 @@
 import os
 from sqlmodel import create_engine, Session, SQLModel
 from src.core.config import settings
-from src.models.models import SensorReading
 
 # Puedes usar variables de entorno para no hardcodear credenciales
 DB_URL = os.getenv(
@@ -16,10 +15,6 @@ engine = create_engine(
     pool_size=5,    # Mantiene 5 conexiones abiertas para mayor velocidad
     max_overflow=10 # Permite hasta 10 conexiones extra en picos de carga
 )
-
-# Crea la tabla de valores con el nombre en el config si no existe
-SensorReading.__table__.create(engine, checkfirst=True)
-
 
 def get_session():
     """Generador para usar con Dependency Injection en FastAPI"""
