@@ -3,7 +3,7 @@ import csv
 import os
 import struct
 import yaml
-import datetime
+from datetime import datetime
 from typing import List
 from pathlib import Path
 
@@ -140,15 +140,56 @@ def get_color_value(val, v_min, v_max, no_color):
     return f"{color}{val:.2f}{RESET}"
 
 
-def write_to_csv(filename, data_row, csv_columns):
-    """Escribe una fila en el archivo CSV. Crea la cabecera si el archivo es nuevo."""
+def write_to_csv(filename, data_tuple_list, source):
+    """
+    Procesa la lista de tuplas, genera las columnas dinámicamente si el
+    fichero no existe, y añade la fila de datos.
+    """
     file_exists = os.path.isfile(filename)
+
+    # 1. Creamos el diccionario con los datos fijos del ciclo
+    row_data = {
+        'time': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        'source': source
+    }
+
+    # 2. Llenamos el diccionario con las lecturas actuales
+    for addr, channel, final_val in data_tuple_list:
+        row_data[f"{channel}"] = final_val
+
+    # 3. Determinar las columnas (csv_columns)
+    if not file_exists:
+        dynamic_columns = [f"{channel}" for addr, channel, final_val in data_tuple_list]
+        csv_columns = ['time', 'source'] + dynamic_columns
+
+    else:
+        # 4. Escribir en el archivo CSV
+        with open(filename, mode='r', newline='') as f:
+            reader = csv.reader(f)
+            csv_columns = next(reader)
+
+        new_columns = [col for col in row_data.keys() if col not in csv_columns]
+        if new_columns:
+            csv_columns.extend(new_columns)
+
+            # Leemos todos los datos antiguos del archivo para actualizarlos
+            with open(filename, mode='r', newline='') as f:
+                reader = csv.DictReader(f)
+                current_rows = list(reader)
+
+            # Reescribimos el archivo con la nueva cabecera y los datos viejos
+            with open(filename, mode='w', newline='') as f:
+                writer = csv.DictWriter(f, fieldnames=csv_columns)
+                writer.writeheader()
+                # Al escribir las filas viejas, DictWriter pondrá vacío en las columnas nuevas
+                writer.writerows(current_rows)
+
+    # 3. Añadir la nueva fila de datos (con el formato de columnas actualizado)
     with open(filename, mode='a', newline='') as f:
-        writer = csv.writer(f)
-        # Si el archivo es nuevo, escribimos una cabecera
+        writer = csv.DictWriter(f, fieldnames=csv_columns)
         if not file_exists:
-            writer.writerow(csv_columns)
-        writer.writerow(data_row)
+            writer.writeheader()
+        writer.writerow(row_data)
 
 
 def apply_custom_formula(x, formula_str):
@@ -209,7 +250,7 @@ def signed_16bit_to_float(registro_modbus_int, scale_factor):
 def log_device_startup(device: DataCompaign):
     """Imprime un banner profesional con la configuración del dispositivo al arrancar el hilo."""
 
-    timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
     # Calculamos el total de registros para el log
     total_regs = sum(group.count for group in device.registers)

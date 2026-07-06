@@ -35,7 +35,6 @@ from src.services.collector import (
     BOLD
 )
 
-csv_columns = ['Time', 'IP', 'Address_Range', 'Raw_Hex', 'Value']
 logger = setup_custom_logger("Monitoring")
 
 MODBUS_PREFIXES = {
@@ -185,17 +184,16 @@ def device_worker(device: DataCompaign, arg):
                             else:
                                 final_val = round(apply_custom_formula(val_raw, channel.formula), settings.decimals)
 
-                            # 3. Guardar en CSV si se especificó el flag
-                            if arg.output:
-                                timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-                                write_to_csv(arg.output, [timestamp, device.gateway, addr_range, raw_str, final_val], csv_columns)
-
                             status = get_color_value(final_val, channel.min, channel.max, channel.no_color)
                             print(f"{addr_range:<10} | {raw_str:<10} | {status}")
 
                             # Crea lista para enviar a base de datos si valor válido
                             if final_val is not None:
                                 batch_data.append((start_addr, channel.item, final_val))
+
+                        # 3. Guardar en CSV si se especificó el flag
+                        if arg.output:
+                            write_to_csv(arg.output, batch_data, device.gateway)
 
                         if arg.api_tag:
                             logger.info(f"{batch_data}")
