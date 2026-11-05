@@ -96,7 +96,7 @@ class Files(FilesBase, SQLModel, table=True):
 class DevicesBase(SQLModel):
     reference: str
     gateway: str  # IP del dispositivo
-    loop: int = Field(default=1)
+    loop: int = Field(default=0)
 
 class Devices(DevicesBase, SQLModel, table=True):
     __tablename__ = "devices"

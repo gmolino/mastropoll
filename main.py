@@ -4,6 +4,16 @@ import argparse
 import asyncio
 import threading
 import time
+from asyncua import Server
+
+# import logging
+
+# # Configurar el nivel DEBUG para ver todo el tráfico y eventos de asyncua
+# logging.basicConfig(level=logging.DEBUG)
+
+# # Opcional: si quieres acotarlo solo a asyncua para no ver ruido de otras librerías
+# logger = logging.getLogger("asyncua")
+# logger.setLevel(logging.DEBUG)
 
 from src.core.logger import (
     setup_custom_logger
@@ -19,6 +29,11 @@ from src.services.collector import (
     load_yaml_map,
     args_device_constructor,
     log_device_startup
+)
+
+from src.services.opc_ua_generator import (
+    opc_server_worker,
+    opc_ua_tree_generator
 )
 
 logger = setup_custom_logger("MainMastroPoll")
@@ -66,6 +81,7 @@ def obtener_tus_args():
     parser.add_argument('-o', '--output', type=str,
                         help='CSV filename to save the results (e.g., sensor_log.csv)')
     parser.add_argument('--api-tag', type=str, help='Collection Tag')
+    parser.add_argument('--opc-ua', action='store_true', help='Opc-ua server')
     parser.add_argument('ip', type=str, nargs='?', help='Target device IP address (not required if --map is used)')
 
     args = parser.parse_args()
@@ -88,8 +104,32 @@ async def main(args):
         args_mapping = vars(args)
         mapping = args_device_constructor(args_mapping)
 
-    for root_config in mapping:
+    opc_ua_map = {}
+    if args.opc_ua:
+        # ### CONSTRUYENDO OBJETO OPC-UA ###
+        endpoint = "opc.tcp://0.0.0.0:4840/freeopcua/server/"
+        uri = "acciona_sensors"
+        server = Server()
+        await server.init()
+        server.set_endpoint(endpoint)
+        idx = await server.register_namespace(uri)
+        myobj = await server.nodes.objects.add_object(idx, "accionaSensores")
 
+        opc_ua_map= await opc_ua_tree_generator(idx, myobj, mapping)
+
+        # 1. Lanzar el hilo exclusivo del Servidor OPC-UA
+        t_server = threading.Thread(
+            target=opc_server_worker,
+            args=(server, endpoint),
+            name="OPCUA_Server_Thread",
+            daemon=True
+        )
+        t_server.start()
+        threads.append(t_server)
+        time.sleep(1)
+        # ### END - OBJETO OPC-UA ###
+
+    for root_config in mapping:
         # Se envía mapping a la API si api_tag
         if args.api_tag:
             try:
@@ -100,10 +140,11 @@ async def main(args):
         for data_compaign in root_config.devices:
             log_device_startup(data_compaign)
 
-            # Creamos un hilo para cada dispositivo
             # daemon=True permite que los hilos mueran si el programa principal se cierra (Ctrl+C)
             t = threading.Thread(
-                target=device_worker, args=(data_compaign, args,), name=data_compaign.reference, daemon=True)
+                target=device_worker, args=(
+                    data_compaign, args, opc_ua_map, root_config.file_name
+                ), name=data_compaign.reference, daemon=True)
             t.start()
             threads.append(t)
 

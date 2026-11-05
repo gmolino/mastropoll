@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
-import signal
-import argparse
-import sys
 import asyncio
 import datetime
 import threading
 import time
 from typing import List
-from datetime import datetime
+from asyncua import ua
+from datetime import datetime, timezone
 
 from pymodbus.client import ModbusTcpClient
 
@@ -21,6 +19,11 @@ from src.models.schemas import (
 from src.services.api_requests import (
     post_batch_data_to_api
 )
+
+from src.services.opc_ua_generator import (
+    write_batch
+)
+
 from src.services.collector import (
     get_color_value,
     write_to_csv,
@@ -57,7 +60,7 @@ async def async_post_logic(device, data):
     await post_batch_data_to_api(device.api_tag, data)
 
 
-def device_worker(device: DataCompaign, arg):
+def device_worker(device: DataCompaign, args, opc_ua_map, file_name: str):
     logger.info(f"[THREAD] Iniciando hilo para {device.reference} ({device.gateway})")
 
     # Aseguramos un Lock para esta IP específica para no colapsar el hardware
@@ -122,6 +125,7 @@ def device_worker(device: DataCompaign, arg):
                             #TODO: RETURN?
 
                         batch_data = []
+                        batch_opc_ua = []
 
                         for channel in register.channels:
                             start_idx = channel.channel
@@ -131,7 +135,7 @@ def device_worker(device: DataCompaign, arg):
                             else:
                                 num_regs = channel.bits // 16
 
-                            # Extraemos los registros que le corresponden a este canal específico
+                            # Extraemos los registros de este canal específico
                             current_regs = regs[start_idx : start_idx + num_regs]
 
                             # Verificamos que no nos hayamos salido del array (safety check)
@@ -191,18 +195,33 @@ def device_worker(device: DataCompaign, arg):
                             if final_val is not None:
                                 batch_data.append((start_addr, channel.item, final_val))
 
-                        # 3. Guardar en CSV si se especificó el flag
-                        if arg.output:
-                            write_to_csv(arg.output, batch_data, device.gateway)
+                                ## OPC-UA write value
+                                if args.opc_ua:
+                                    ## round(20.0 + random.random() * 5, 2)
+                                    dv = ua.DataValue(final_val)
+                                    dv.SourceTimestamp = datetime.now(timezone.utc)
+                                    batch_opc_ua.append((opc_ua_map[(device.reference, channel.channel, channel.item)]['channel'], dv))
 
-                        if arg.api_tag:
+                                    # channel_opcua = opc_ua_map[(device.reference, channel.channel, channel.item)]['channel']
+                                    # loop.run_until_complete(channel_opcua.write_value(dv))
+                                ## END APC-UA
+
+                        # 3. Guardar en CSV si se especificó el flag
+                        if args.output:
+                            write_to_csv(args.output, batch_data, device.gateway)
+
+                        if args.api_tag:
                             logger.info(f"{batch_data}")
                             try:
                                 loop.run_until_complete(
-                                    post_batch_data_to_api(arg.api_tag, batch_data)
+                                    post_batch_data_to_api(args.api_tag, batch_data)
                                 )
                             except Exception as e:
                                 logger.error(f"❌ Error crítico de API: {e}")
+
+                        # Y desde tu bucle del worker, ejecutas todo el lote de una sola vez:
+                        if args.opc_ua:
+                            loop.run_until_complete(write_batch(batch_opc_ua))
 
                 # 2. Esperar según el parámetro 'loop' (intervalo)
                 logger.info(f"\nPress Ctrl+C to stop. Refreshing in {device.loop}s...")#, end="\r"
