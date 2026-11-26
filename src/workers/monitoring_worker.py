@@ -20,10 +20,6 @@ from src.services.api_requests import (
     post_batch_data_to_api
 )
 
-from src.services.opc_ua_generator import (
-    write_batch
-)
-
 from src.services.collector import (
     get_color_value,
     write_to_csv,
@@ -60,8 +56,9 @@ async def async_post_logic(device, data):
     await post_batch_data_to_api(device.api_tag, data)
 
 
-def device_worker(device: DataCompaign, args, opc_ua_map, file_name: str):
+def device_worker(device: DataCompaign, args, service, file_name: str):
     logger.info(f"[THREAD] Iniciando hilo para {device.reference} ({device.gateway})")
+    if args.opc_ua: opc_ua_map = service.opcua_map
 
     # Aseguramos un Lock para esta IP específica para no colapsar el hardware
     if device.gateway not in gateway_locks:
@@ -185,6 +182,8 @@ def device_worker(device: DataCompaign, args, opc_ua_map, file_name: str):
                             # Verificación de errores antes de continuar
                             if val_raw in ["SENSOR_ERROR", "CONV_ERROR", "UNKNOWN_TYPE", "INVALID_BIT_LEN"]:
                                 final_val = None
+                            elif is_bit_type:
+                                final_val = int(val_raw)
                             else:
                                 final_val = round(apply_custom_formula(val_raw, channel.formula), settings.decimals)
 
@@ -197,13 +196,9 @@ def device_worker(device: DataCompaign, args, opc_ua_map, file_name: str):
 
                                 ## OPC-UA write value
                                 if args.opc_ua:
-                                    ## round(20.0 + random.random() * 5, 2)
                                     dv = ua.DataValue(final_val)
                                     dv.SourceTimestamp = datetime.now(timezone.utc)
                                     batch_opc_ua.append((opc_ua_map[(device.reference, channel.channel, channel.item)]['channel'], dv))
-
-                                    # channel_opcua = opc_ua_map[(device.reference, channel.channel, channel.item)]['channel']
-                                    # loop.run_until_complete(channel_opcua.write_value(dv))
                                 ## END APC-UA
 
                         # 3. Guardar en CSV si se especificó el flag
@@ -221,7 +216,7 @@ def device_worker(device: DataCompaign, args, opc_ua_map, file_name: str):
 
                         # Y desde tu bucle del worker, ejecutas todo el lote de una sola vez:
                         if args.opc_ua:
-                            loop.run_until_complete(write_batch(batch_opc_ua))
+                            service.write_batch(batch_opc_ua)
 
                 # 2. Esperar según el parámetro 'loop' (intervalo)
                 logger.info(f"\nPress Ctrl+C to stop. Refreshing in {device.loop}s...")#, end="\r"

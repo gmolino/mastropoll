@@ -32,8 +32,7 @@ from src.services.collector import (
 )
 
 from src.services.opc_ua_generator import (
-    opc_server_worker,
-    opc_ua_tree_generator
+    OpcUaService
 )
 
 logger = setup_custom_logger("MainMastroPoll")
@@ -104,30 +103,15 @@ async def main(args):
         args_mapping = vars(args)
         mapping = args_device_constructor(args_mapping)
 
-    opc_ua_map = {}
+    # ### CONSTRUYENDO OBJETO OPC-UA ###
+    service = None
     if args.opc_ua:
-        # ### CONSTRUYENDO OBJETO OPC-UA ###
         endpoint = "opc.tcp://0.0.0.0:4840/freeopcua/server/"
         uri = "acciona_sensors"
-        server = Server()
-        await server.init()
-        server.set_endpoint(endpoint)
-        idx = await server.register_namespace(uri)
-        myobj = await server.nodes.objects.add_object(idx, "accionaSensores")
 
-        opc_ua_map= await opc_ua_tree_generator(idx, myobj, mapping)
-
-        # 1. Lanzar el hilo exclusivo del Servidor OPC-UA
-        t_server = threading.Thread(
-            target=opc_server_worker,
-            args=(server, endpoint),
-            name="OPCUA_Server_Thread",
-            daemon=True
-        )
-        t_server.start()
-        threads.append(t_server)
-        time.sleep(1)
-        # ### END - OBJETO OPC-UA ###
+        service = OpcUaService(endpoint, uri, mapping)
+        service.start()
+    # ### END - OBJETO OPC-UA ###
 
     for root_config in mapping:
         # Se envía mapping a la API si api_tag
@@ -143,7 +127,7 @@ async def main(args):
             # daemon=True permite que los hilos mueran si el programa principal se cierra (Ctrl+C)
             t = threading.Thread(
                 target=device_worker, args=(
-                    data_compaign, args, opc_ua_map, root_config.file_name
+                    data_compaign, args, service, root_config.file_name
                 ), name=data_compaign.reference, daemon=True)
             t.start()
             threads.append(t)
@@ -173,6 +157,9 @@ async def main(args):
                 logger.info("📝 Test completion log sent to API.")
             except Exception as e:
                 logger.error(f"⚠️ Failed to notify API of completion: {e}")
+        if args.opc_ua:
+            service.stop()
+
         logger.info(f"👋 Test completed.")
 
 

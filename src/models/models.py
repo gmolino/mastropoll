@@ -135,6 +135,7 @@ class ChannelsBase(SQLModel):
     formula: Optional[str] = Field(default=None)
     min_val: Optional[float] = None
     max_val: Optional[float] = None
+    writable: Optional[float] = False
 
 class Channels(ChannelsBase, SQLModel, table=True):
     __tablename__ = "channels"

@@ -14,6 +14,7 @@ class ChannelConfig(BaseModel):
     min: Optional[int] = None
     max: Optional[int] = None
     no_color: bool = False
+    writable: bool = False
 
 class RegisterGroup(BaseModel):
     device_id: int = 1
