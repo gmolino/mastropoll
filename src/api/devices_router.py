@@ -1,9 +1,12 @@
 from datetime import datetime, timezone, timedelta
 from uuid import UUID
 from jose import jwt
-
-from fastapi import Depends, HTTPException, status
+from pydantic import BaseModel
+import asyncio
+from fastapi import Depends, HTTPException, status, Request
 from fastapi.security import HTTPBearer
+
+from asyncua import Client, ua
 
 from sqlmodel import Session, create_engine, SQLModel, select
 from src.core.database import DB_URL, engine
@@ -23,7 +26,7 @@ from src.models.models import (
 from src.core.logger import (
     setup_custom_logger
 )
-
+from typing import Literal
 from fastapi import APIRouter
 
 # Definimos el router. 'tags' ayuda a organizar la documentación interactiva (/docs)
@@ -40,6 +43,32 @@ credentials_exception = HTTPException(
     detail="Token not valid",
     headers={"WWW-Authenticate": "Bearer"},
 )
+
+URL_OPCUA = "opc.tcp://127.0.0.1:4840/freeopcua/server/"
+
+# ---------- Models ----------
+class CommandIn(BaseModel):
+    ns: int
+    i: int
+    value: Literal[0, 1]
+
+class CommandOut(BaseModel):
+    node_id: str
+    value: int
+    status: str = "sent"
+
+async def send_command_coil(status: int, url: str, ns: int, i: int):
+    node_id = f"ns={ns};i={i}"
+    client = Client(url=url)
+
+    async with client:
+        nodo_rele = client.get_node(node_id)
+        # Int64 explícito: debe coincidir con el tipo con el que se creó el nodo
+        try:
+            await nodo_rele.write_value(ua.Variant(status, ua.VariantType.Int64))
+            print(f"⚡ Comando enviado con éxito: {status} ({node_id})")
+        except ConnectionRefusedError as exc:
+            raise HTTPException(502, f"Server unreachable: {exc}")
 
 
 def create_access_token(data: dict):
@@ -309,6 +338,29 @@ def stop_reading(node_source, payload: dict, token: str = Depends(auth_scheme)):
 
         return {"status": "success", "message": f"Config {closed_config.id} cerrada a las {closed_config.end_time}"}
     return {"status": "error", "message": "No se encontró sesión activa para cerrar"}
+
+
+@router.post("/coil_command/{node_source}", response_model=CommandOut)
+async def send_command(
+    node_source: str,
+    cmd: CommandIn,
+    token: str = Depends(auth_scheme),
+):
+    try:
+        await asyncio.wait_for(
+            send_command_coil(cmd.value, URL_OPCUA, cmd.ns, cmd.i),
+            timeout=5,
+        )
+    except asyncio.TimeoutError:
+        raise HTTPException(504, "OPC UA server did not respond in time")
+    except ua.UaStatusCodeError as exc:
+        # BadNodeIdUnknown, BadNotWritable, BadTypeMismatch...
+        raise HTTPException(400, f"OPC UA rejected the command: {exc}")
+    except (ConnectionError, OSError) as exc:
+        logger.exception("Cannot reach the OPC UA server")
+        raise HTTPException(502, f"OPC UA server unreachable: {exc}")
+
+    return CommandOut(node_id=f"ns={cmd.ns};i={cmd.i}", value=cmd.value)
 
 
 @router.get("/get_configs/{node_source}")
