@@ -43,7 +43,7 @@ class GracefulExit(Exception):
 
 # 2. Creamos una función que "lanza" la excepción cuando llega la señal
 def signal_handler(signum, frame):
-    print(f"Recibida señal de parada ({signum}). Cerrando ensayo...")
+    logger.info(f"Recibida señal de parada ({signum}). Cerrando ensayo...")
     raise GracefulExit()
 
 # 3. Registramos SIGTERM (la que envía pkill) y SIGINT (Ctrl+C)

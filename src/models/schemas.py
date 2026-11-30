@@ -14,7 +14,8 @@ class ChannelConfig(BaseModel):
     min: Optional[int] = None
     max: Optional[int] = None
     no_color: bool = False
-    writable: bool = False
+    writable: bool = False      # Is writable COIL, el type debería será 1
+    do_base: int = 16           # Digital COIL para agregar al channel
 
 class RegisterGroup(BaseModel):
     device_id: int = 1

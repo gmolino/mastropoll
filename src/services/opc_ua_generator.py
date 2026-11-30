@@ -7,7 +7,11 @@ from pymodbus.client import AsyncModbusTcpClient
 from asyncua import Server, ua, Node
 from src.models.schemas import RootConfig
 
-log = logging.getLogger(__name__)
+from src.core.logger import (
+    setup_custom_logger
+)
+
+logger = setup_custom_logger("OPC Generator")
 
 @dataclass(frozen=True)
 class CommandTarget:
@@ -60,7 +64,7 @@ async def print_opc_tree(node, ns_user: int, level: int = 0) -> None:
             writable = ua.AccessLevel.CurrentWrite in levels
             line += f"  {'(writable)' if writable else '(read-only)'}"
 
-        print(line)
+        logger.info(line)
         await print_opc_tree(child, ns_user, level + 1)
 
 
@@ -78,7 +82,6 @@ async def _add_channel_node(parent, idx: int, ch):
 async def build_opcua_tree(idx: int, root, mapping: list[RootConfig]):
     """Devuelve (opcua_map, commands), con commands = {clave: nodo} solo de los escribibles."""
     opcua_map, commands = {}, {}
-    DO_BASE = 16
     for config in mapping:
         folder = await root.add_object(idx, config.file_name or "Root_Map")
 
@@ -97,7 +100,7 @@ async def build_opcua_tree(idx: int, root, mapping: list[RootConfig]):
                             host=device.gateway,
                             port=502,
                             unit=register.device_id,
-                            coil=DO_BASE + ch.channel
+                            coil=ch.do_base + ch.channel
                         )
 
     return opcua_map, commands
@@ -116,7 +119,7 @@ class CommandHandler:
         if target is None:
             return
         if val not in (0, 1):
-            log.warning("Invalid command %s = %r (expected 0 or 1)", target.key, val)
+            logger.warning("Invalid command %s = %r (expected 0 or 1)", target.key, val)
             return
 
         state = bool(val)
@@ -135,10 +138,9 @@ class CommandHandler:
         try:
             await self._writer.write_coil(target, state)
             self._last[target.key] = state
-            log.info("Coil %s -> %s (%s:%s coil %s)",
-                     target.key, int(state), target.host, target.unit, target.coil)
+            logger.info(f"📥 Coil {target.key} -> {int(state)} ({target.host}:{target.unit} coil {target.coil})")
         except Exception:
-            log.exception("Failed to write coil for %s", target.key)
+            logger.exception("Failed to write coil for %s", target.key)
 
 # ---------- Servicio del servidor OPC UA ----------
 class OpcUaService:
@@ -198,14 +200,14 @@ class OpcUaService:
                     sub = await server.create_subscription(100, handler)
                     await sub.subscribe_data_change([t.node for t in commands.values()])
 
-                log.info("OPC UA server active at %s", self.endpoint)
+                logger.info("OPC UA server active at %s", self.endpoint)
                 self._ready.set()
                 await self._stop.wait()
-            log.info("OPC UA server stopped")
+            logger.info("OPC UA server stopped")
         except Exception as exc:
             self._error = exc
             self._ready.set()                       # desbloquea start()
-            log.exception("🛑 OPC UA server failed")
+            logger.exception("🛑 OPC UA server failed")
 
     # --- escritura segura desde otros hilos ---
     def write_batch(self, items, timeout: float = 5.0) -> None:
