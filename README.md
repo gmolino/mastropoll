@@ -538,3 +538,4 @@ systemctl status trial_schedule.service
 - **Reload in production.** `--reload` is meant for development. For production, remove it from the `CMD` line.
 - **Ports.** The container listens on port `5050`. The `API_URL` value in the `.env` file must point to the port the API is actually published on.
 - **Database access.** The container must be able to reach the PostgreSQL host defined in `PGSQL_HOST`.
+- **Zeniscal** `$poetry run zensical serve`
