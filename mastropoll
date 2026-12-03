@@ -1,12 +1,22 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# mastropoll - launcher for MastroPoll
+set -euo pipefail
 
-# Obtenemos la ruta absoluta de donde está este script
-DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+# Real location of this script (follows symlinks)
+SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+# Project directory; MASTROPOLL_HOME overrides it if the script was copied
+PROJECT_DIR="${MASTROPOLL_HOME:-$(dirname "$SCRIPT_PATH")}"
 
-# Cambiamos al directorio del proyecto para que Poetry encuentre el entorno
-# cd /home/radxa/mastropoll && /home/radxa/.local/bin/poetry run python main.py "$@"
-cd /home/gmolino/Documents/mastropoll && /usr/bin/poetry run python main.py "$@"
+if [ ! -f "$PROJECT_DIR/main.py" ]; then
+  echo "mastropoll: main.py not found in '$PROJECT_DIR'." >&2
+  echo "Install the command as a symlink, or set MASTROPOLL_HOME to the repository path." >&2
+  exit 1
+fi
 
-# Ejecutamos el proceso dentro del entorno de Poetry
-# "$@" expande todos los argumentos pasados al script
+if ! command -v poetry >/dev/null 2>&1; then
+  echo "mastropoll: poetry not found in PATH." >&2
+  exit 1
+fi
 
+cd "$PROJECT_DIR"
+exec poetry run python main.py "$@"
